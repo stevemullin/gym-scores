@@ -335,10 +335,23 @@ def _get_log(meetid):
         try:
             with open(_log_path(meetid)) as f:
                 saved = json.load(f)
-            lg["entries"] = saved.get("entries", [])
-            lg["seq"] = max([e["id"] for e in lg["entries"]] or [0])
-            lg["seen"] = saved.get("seen", {})
-            lg["baselined"] = bool(lg["seen"])
+            # Drop repeats (same gymnast, event and score), keeping the earliest.
+            uniq, keys = [], set()
+            for e in sorted(saved.get("entries", []), key=lambda e: (e["t"], e["id"])):
+                k = (e["scoresid"], e["event"], e["score"])
+                if k not in keys:
+                    keys.add(k)
+                    uniq.append(e)
+            lg["entries"] = uniq
+            lg["seq"] = max([e["id"] for e in uniq] or [0])
+            lg["seen"] = saved.get("seen") or {}
+            # A snapshot without "seen": rebuild it from the entries so the
+            # live feed doesn't log the same scores again.
+            for e in uniq:
+                evs = EVENTS["ARTM"] if e["event"] in ("PH", "SR", "PB", "HB") else EVENTS["ARTW"]
+                if e["event"] in evs:
+                    lg["seen"]["%d:%d" % (e["scoresid"], evs.index(e["event"]))] = e["score"]
+            lg["baselined"] = bool(saved.get("seen"))
         except (OSError, ValueError):
             pass
         _logs[meetid] = lg
