@@ -25,6 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # home page jumps straight to the first one (keeps a public deploy from being
 # used as an open proxy to MSO).
 MEETS = [int(x) for x in os.environ.get("MEETS", "").replace(" ", "").split(",") if x]
+# Comma-separated MSO athlete IDs that get a history page (#/athlete/<id>).
+ATHLETES = [int(x) for x in os.environ.get("ATHLETES", "").replace(" ", "").split(",") if x]
 HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
 
 # Politeness knobs
@@ -34,6 +36,7 @@ SCORES_MAX_AGE = 120       # refetch full results at least this often while watc
 SCORES_MIN_AGE = 20        # ...and never more often than this
 HOME_TTL = 300
 INFO_TTL = 3600
+ATHLETE_TTL = 3600
 ERROR_BACKOFF = 30         # after a failed MSO request, wait this long before retrying it
 
 EVENTS = {
@@ -231,6 +234,52 @@ def get_scores(meetid):
     return out
 
 
+def get_athlete(gid):
+    """An athlete's whole MSO history, parsed from their MyScores page."""
+    h = fetch("%s/Athlete.MyScores/%d" % (MSO, gid))
+    det = re.search(r"MSO_Athlete\.details\s*=\s*(\{.*?\});", h)
+    name = ""
+    if det:
+        try:
+            name = un(json.loads(det.group(1)).get("name"))
+        except ValueError:
+            pass
+    text = lambda s: un(re.sub(r"<[^>]+>", "", s or ""))
+    meets = []
+    rows = list(re.finditer(r'<tr data-meetid="(\d+)"[^>]*data-view="([^"]+)"[^>]*data-season="([^"]*)"[^>]*class="aaview"[^>]*>(.*?)</tr>', h, re.S))
+    for i, m in enumerate(rows):
+        meetid, view, season, inner = m.groups()
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", inner, re.S)
+        if len(tds) < 4:
+            continue
+        lvl = re.search(r'<span class="level">(.*?)</span>', tds[2], re.S)
+        div = re.search(r'<span class="div">(.*?)</span>', tds[2], re.S)
+        aa = re.findall(r"<span[^>]*>(.*?)</span>", tds[3], re.S)
+        # Event scores live in the hidden row that follows (same data-view).
+        end = rows[i + 1].start() if i + 1 < len(rows) else len(h)
+        block = h[m.end():end]
+        events = []
+        for e in re.finditer(r'data-event="(\w+)".*?<td class="score">(.*?)</td>\s*<td class="place[^"]*">(.*?)</td>', block, re.S):
+            if e.group(1) == "AA":
+                continue
+            events.append({"event": e.group(1), "score": num(text(e.group(2))), "place": text(e.group(3)) or None})
+        level = text(lvl.group(1)) if lvl else ""
+        meets.append({
+            "meetid": int(meetid), "season": season, "name": text(tds[0]), "gym": text(tds[1]),
+            "level": re.sub(r"^Level\s*", "", level), "div": text(div.group(1)) if div else "",
+            "aa": num(text(aa[0])) if aa else None, "aaPlace": (text(aa[1]) if len(aa) > 1 else "") or None,
+            "events": events, "url": "%s/results/%s/%d" % (MSO, meetid, gid),
+        })
+    for m in meets:  # MSO shows ".000" for meets with no scores yet
+        if not m["aa"]:
+            m["aa"] = None
+        for e in m["events"]:
+            if not e["score"]:
+                e["score"] = None
+    return {"id": gid, "name": name, "meets": meets, "msoUrl": "%s/Athlete.MyScores/%d" % (MSO, gid),
+            "fetchedAt": time.time()}
+
+
 # Per-meet state for deciding when full results need a refetch
 _watch = {}
 _poll_lock = threading.Lock()
@@ -418,7 +467,13 @@ class H(BaseHTTPRequestHandler):
             if path == "/healthz":
                 return self.send(200, json.dumps({"ok": True}))
             if path == "/api/config":
-                return self.send(200, json.dumps({"meets": MEETS}))
+                return self.send(200, json.dumps({"meets": MEETS, "athletes": ATHLETES}))
+            m = re.fullmatch(r"/api/athlete/(\d+)", path)
+            if m:
+                gid = int(m.group(1))
+                if gid not in ATHLETES:
+                    return self.send(404, json.dumps({"error": "No page set up for this athlete"}))
+                return self.send(200, json.dumps(cached(("athlete", gid), ATHLETE_TTL, lambda: get_athlete(gid))))
             if path == "/api/meets":
                 if MEETS:
                     return self.send(200, json.dumps([]))

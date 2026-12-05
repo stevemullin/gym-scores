@@ -15,6 +15,8 @@ A small live-score page for one MeetScoresOnline meet, made for following along 
 - Optional phone alert when a starred gymnast gets a new score (the 🔔 button)
 - **Live log** (button on the meet page, or `#/meet/<id>/log`): every score in the order it was posted, newest first, with the time, event, place, and the same filters. Starred gymnasts are bold. Times marked `~` were noticed in the full results rather than the live feed, so they're approximate.
 
+- **Athlete page** (`#/athlete/<id>`, linked by first name in the top bar): personal bests per event, all-around wins and podiums, a chart of all-around score by meet with level bands, season averages, and every meet with event scores and places. It reads the athlete's MSO "My Scores" page, cached for an hour. Only IDs listed in the `ATHLETES` env var work (Audrey is 1041821).
+
 ## How it gets data
 `server.py` (plain Python, no dependencies) calls MSO's own JSON endpoints and caches the results.
 All visitors share that cache, and the server waits at least 2 seconds between requests to MSO.

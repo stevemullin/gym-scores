@@ -74,6 +74,22 @@ tr.fav td{background:var(--accent-soft)}
 .log .sc b{font-size:18px} .log .sc .pl{display:block;font-size:11px;color:var(--mute)}
 .evp{display:inline-block;min-width:26px;text-align:center;font-size:11px;font-weight:700;padding:1px 5px;border-radius:6px;background:var(--accent-soft);color:var(--accent);margin-right:4px}
 .daysep{font-size:12px;font-weight:600;color:var(--mute);padding:10px 6px 4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.tile .k{font-size:12px;color:var(--mute)} .tile .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .s{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chart{position:relative} .chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart .axis{fill:var(--mute);font-size:11px} .chart .grid{stroke:var(--line);stroke-width:1}
+.chart .band{fill:var(--accent-soft);opacity:.45} .chart .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.chart .pt{fill:var(--accent);stroke:var(--card);stroke-width:2} .chart .pt.on{r:6}
+.chart .tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--card);font-size:12px;padding:6px 8px;border-radius:8px;white-space:nowrap;transform:translate(-50%,-110%)}
+.meetc{border-top:1px solid var(--line);padding:10px 2px}
+.meetc .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.meetc .n{font-weight:600} .meetc .aa{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.evs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px;font-variant-numeric:tabular-nums}
+.evs div{background:var(--bg);border-radius:8px;padding:4px 6px;text-align:center;font-size:13px}
+.evs .e{display:block;font-size:11px;color:var(--mute)} .evs .pl{font-size:11px;color:var(--mute)}
+.evs .pb{outline:2px solid var(--gold);outline-offset:-2px}
 @media (max-width:640px){
   main{padding:4px} .card{padding:12px 6px}
   table{font-size:13px} th,td{padding:5px 2px} .hide-sm{display:none}
@@ -85,6 +101,7 @@ tr.fav td{background:var(--accent-soft)}
 <body>
 <header class="top">
   <a class="home" href="#/">🤸 Meet Tracker</a>
+  <span id="athletelinks" class="row small"></span>
   <span class="sp"></span>
   <span id="pollstate" class="small mute"></span>
 </header>
@@ -120,7 +137,9 @@ function route(){
   stopPolling(); stopPolling = () => {};
   $('#pollstate').textContent = '';
   const m = location.hash.match(/^#\/meet\/(\d+)(\/log)?/);
-  if (m && m[2]) showLog(+m[1]);
+  const a = location.hash.match(/^#\/athlete\/(\d+)/);
+  if (a) showAthlete(+a[1]);
+  else if (m && m[2]) showLog(+m[1]);
   else if (m) showMeet(+m[1]);
   else if (window.LOCKED_MEET) location.replace('#/meet/' + window.LOCKED_MEET);
   else showHome();
@@ -529,13 +548,130 @@ async function showLog(id){
   tick();
 }
 
+// ---------- athlete history ----------
+async function showAthlete(gid){
+  app.innerHTML = '<div class="empty">Loading history from MeetScoresOnline…</div>';
+  let A; const gen = routeGen;
+  try { A = await api('/api/athlete/' + gid); }
+  catch (e) { if (gen === routeGen) app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back</a>`; return; }
+  if (gen !== routeGen) return;
+  document.title = A.name + ' · Meet Tracker';
+  const EV = ['VT', 'UB', 'BB', 'FX'];
+  const pn = p => parseInt(p) || null;
+  const placeCls = p => { const n = pn(p); return n === 1 ? 'p1' : n === 2 ? 'p2' : n === 3 ? 'p3' : ''; };
+  const meets = A.meets;                                  // newest first, as MSO lists them
+  const scored = meets.filter(m => m.aa != null).slice().reverse(); // oldest first, for the chart
+  const evScore = (m, e) => (m.events.find(x => x.event === e) || {}).score ?? null;
+  const best = key => {
+    let top = null;
+    for (const m of scored) { const v = key === 'AA' ? m.aa : evScore(m, key); if (v != null && (!top || v > top.v)) top = {v, m}; }
+    return top;
+  };
+  const bests = Object.fromEntries(['AA', ...EV].map(k => [k, best(k)]));
+  const wins = scored.filter(m => pn(m.aaPlace) === 1).length;
+  const podiums = scored.filter(m => pn(m.aaPlace) && pn(m.aaPlace) <= 3).length;
+  const latest = meets[0] || {};
+  const avg = xs => { const v = xs.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const f3 = v => v == null ? '–' : v.toFixed(3);
+  const label = {AA: 'All-around', VT: 'Vault', UB: 'Bars', BB: 'Beam', FX: 'Floor'};
+
+  // Season summary rows
+  const seasons = [...new Set(meets.map(m => m.season))];
+  const seasonRows = seasons.map(s => {
+    const ms = scored.filter(m => m.season === s);
+    return { s, levels: [...new Set(meets.filter(m => m.season === s).map(m => m.level))].join(', '),
+      n: ms.length, avgAA: avg(ms.map(m => m.aa)), bestAA: ms.length ? Math.max(...ms.map(m => m.aa)) : null,
+      ev: EV.map(e => avg(ms.map(m => evScore(m, e)))) };
+  });
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><h1>${esc(A.name)}</h1>
+          <div class="mute small">${esc(latest.gym || '')}${latest.level ? ' · Level ' + esc(latest.level) : ''} · ${scored.length} meets scored</div></div>
+        <a class="small" href="${esc(A.msoUrl)}" target="_blank" rel="noopener">Open on MSO ↗</a>
+      </div>
+    </div>
+    <div class="card"><h2>Personal bests</h2><div class="tiles">
+      ${['AA', ...EV].map(k => { const b = bests[k]; return `<div class="tile"><div class="k">${label[k]}</div>
+        <div class="v">${b ? f3(b.v) : '–'}</div>
+        <div class="s" title="${b ? esc(b.m.name) : ''}">${b ? 'L' + esc(b.m.level) + ' · ' + esc(b.m.name) : ''}</div></div>`; }).join('')}
+      <div class="tile"><div class="k">All-around 1st place</div><div class="v">${wins}</div><div class="s">${podiums} podiums (top 3)</div></div>
+    </div></div>
+    <div class="card"><h2>All-around score by meet</h2>
+      <div class="small mute" style="margin-bottom:6px">Shaded bands are levels. Tap a dot for the meet.</div>
+      <div class="chart" id="aachart"></div></div>
+    <div class="card"><h2>Season averages</h2><div class="tablewrap"><table>
+      <thead><tr><th class="l">Season</th><th class="l">Level</th><th>Meets</th>${EV.map(e => `<th class="hide-sm">${e}</th>`).join('')}<th>Avg AA</th><th>Best AA</th></tr></thead>
+      <tbody>${seasonRows.map(r => `<tr><td class="l">${esc(r.s)}</td><td class="l">${esc(r.levels)}</td><td>${r.n}</td>
+        ${r.ev.map(v => `<td class="hide-sm">${f3(v)}</td>`).join('')}<td class="aa">${f3(r.avgAA)}</td><td>${f3(r.bestAA)}</td></tr>`).join('')}</tbody>
+    </table></div></div>
+    <div class="card"><h2>Every meet</h2><div class="small mute">Gold outline = personal best on that event.</div>
+      ${seasons.map(s => `<h2 style="margin-top:14px">${esc(s)}</h2>` + meets.filter(m => m.season === s).map(m => `
+        <div class="meetc"><div class="top">
+          <div><div class="n"><a href="${esc(m.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(m.name)}</a></div>
+            <div class="small mute">Level ${esc(m.level)}${m.div ? ' · ' + esc(m.div) : ''} · ${esc(m.gym)}</div></div>
+          <div style="text-align:right">${m.aa != null ? `<div class="aa">${f3(m.aa)}</div>${m.aaPlace ? `<div class="small ${placeCls(m.aaPlace)}">place ${esc(m.aaPlace)}</div>` : ''}` : '<div class="small mute">No scores yet</div>'}</div>
+        </div>
+        ${m.events.some(e => e.score != null) ? `<div class="evs">${EV.map(e => { const x = m.events.find(y => y.event === e) || {};
+          const pb = x.score != null && bests[e] && x.score === bests[e].v;
+          return `<div class="${pb ? 'pb' : ''}"><span class="e">${e}</span>${f3(x.score ?? null)}${x.place ? ` <span class="pl ${placeCls(x.place)}">(${esc(x.place)})</span>` : ''}</div>`; }).join('')}</div>` : ''}
+        </div>`).join('')).join('')}
+    </div>`;
+
+  // ---- chart: one series, AA per meet in order; level bands behind ----
+  const el = $('#aachart');
+  if (scored.length < 2) { el.innerHTML = '<div class="empty">Not enough meets yet.</div>'; return; }
+  const W = 640, H = 240, L = 40, R = 10, T = 12, B = 26;
+  const vals = scored.map(m => m.aa);
+  let lo = Math.floor(Math.min(...vals) * 2) / 2, hi = Math.ceil(Math.max(...vals) * 2) / 2;
+  if (hi - lo < 1) { lo -= .5; hi += .5; }
+  const x = i => L + (W - L - R) * (scored.length === 1 ? .5 : i / (scored.length - 1));
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += .5) ticks.push(v);
+  // level bands
+  const bands = []; scored.forEach((m, i) => { const b = bands[bands.length - 1]; if (b && b.level === m.level) b.end = i; else bands.push({level: m.level, start: i, end: i}); });
+  const half = (W - L - R) / Math.max(1, scored.length - 1) / 2;
+  const bandSvg = bands.map((b, k) => {
+    const x0 = Math.max(L, x(b.start) - half), x1 = Math.min(W - R, x(b.end) + half);
+    return `${k % 2 === 0 ? `<rect class="band" x="${x0}" y="${T}" width="${x1 - x0}" height="${H - T - B}" rx="4"/>` : ''}
+      <text class="axis" x="${(x0 + x1) / 2}" y="${H - 8}" text-anchor="middle">Level ${esc(b.level)}</text>`;
+  }).join('');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="All-around score by meet">
+    ${bandSvg}
+    ${ticks.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`).join('')}
+    <path class="line" d="${scored.map((m, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(m.aa)).join(' ')}"/>
+    ${scored.map((m, i) => `<circle class="pt" data-i="${i}" cx="${x(i)}" cy="${y(m.aa)}" r="4.5"/>`).join('')}
+    ${scored.map((m, i) => `<rect data-i="${i}" x="${x(i) - half}" y="${T}" width="${half * 2}" height="${H - T - B}" fill="transparent"/>`).join('')}
+  </svg><div class="tip" hidden></div>`;
+  const tip = $('.tip', el), svg = $('svg', el);
+  const show = i => {
+    const m = scored[i]; if (!m) return;
+    el.querySelectorAll('.pt').forEach(p => p.classList.toggle('on', p.dataset.i == i));
+    const r = svg.getBoundingClientRect(), s = r.width / W;
+    tip.hidden = false;
+    tip.innerHTML = `<b>${f3(m.aa)}</b>${m.aaPlace ? ' · place ' + esc(m.aaPlace) : ''}<br>${esc(m.name)}<br>Level ${esc(m.level)} · ${esc(m.season)}`;
+    const px = x(i) * s;
+    tip.style.left = Math.min(Math.max(px, 90), r.width - 90) + 'px';
+    tip.style.top = y(m.aa) * s + 'px';
+  };
+  svg.addEventListener('pointermove', e => { const i = e.target.dataset && e.target.dataset.i; if (i != null) show(+i); });
+  svg.addEventListener('click', e => { const i = e.target.dataset && e.target.dataset.i; if (i != null) show(+i); });
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { tip.hidden = true; el.querySelectorAll('.pt').forEach(p => p.classList.remove('on')); } });
+}
+
 (async () => {
   try {
     const cfg = await api('/api/config');
+    for (const gid of cfg.athletes || []) {
+      api('/api/athlete/' + gid).then(a => {
+        $('#athletelinks').insertAdjacentHTML('beforeend', `<a class="btn ghost" href="#/athlete/${gid}">${esc(a.name.split(' ')[0])}</a>`);
+      }).catch(() => {});
+    }
     if (cfg.meets && cfg.meets.length) {
       window.LOCKED_MEET = cfg.meets[0];
       $('a.home').href = '#/meet/' + cfg.meets[0];
-      if (!location.hash.startsWith('#/meet/')) { location.replace('#/meet/' + cfg.meets[0]); }
+      if (!/^#\/(meet|athlete)\//.test(location.hash)) { location.replace('#/meet/' + cfg.meets[0]); }
     }
   } catch {}
   route();
