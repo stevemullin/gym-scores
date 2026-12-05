@@ -1,2 +1,4 @@
 __pycache__/
 .DS_Store
+log-*.json
+log-*.json.tmp

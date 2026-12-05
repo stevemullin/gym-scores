@@ -34,6 +34,7 @@ SCORES_MAX_AGE = 120       # refetch full results at least this often while watc
 SCORES_MIN_AGE = 20        # ...and never more often than this
 HOME_TTL = 300
 INFO_TTL = 3600
+ERROR_BACKOFF = 30         # after a failed MSO request, wait this long before retrying it
 
 EVENTS = {
     "ARTW": ["VT", "UB", "BB", "FX"],
@@ -61,18 +62,32 @@ def fetch(url, data=None):
             _last_upstream[0] = time.time()
 
 
+_failed = {}  # key -> (time, error) of the last failed upstream fetch
+
+
 def cached(key, ttl, fn):
+    """Shared cache: however many people have the page open, MSO is asked at
+    most once per ttl for each key. Failures back off for ERROR_BACKOFF."""
     with _cache_lock:
         hit = _cache.get(key)
+        fail = _failed.get(key)
     if hit and time.time() - hit[0] < ttl:
         return hit[1]
+    if fail and time.time() - fail[0] < ERROR_BACKOFF:
+        if hit:
+            return hit[1]
+        raise RuntimeError("MSO unavailable, retrying shortly (%s)" % fail[1])
     try:
         val = fn()
     except Exception as e:  # serve stale data rather than fail
+        with _cache_lock:
+            _failed[key] = (time.time(), e)
         if hit:
             print("upstream error, serving stale %s: %s" % (key, e), file=sys.stderr)
             return hit[1]
         raise
+    with _cache_lock:
+        _failed.pop(key, None)
     with _cache_lock:
         _cache[key] = (time.time(), val)
     return val
@@ -218,24 +233,165 @@ def get_scores(meetid):
 
 # Per-meet state for deciding when full results need a refetch
 _watch = {}
+_poll_lock = threading.Lock()
 
 
 def poll(meetid):
-    live = cached(("live", meetid), LIVE_TTL, lambda: get_live(meetid))
-    w = _watch.setdefault(meetid, {"sig": None, "at": 0, "scores": None})
-    sig = (live.get("modified"), live["progress"].get("posted"),
-           max([x["scoresid"] for x in live["recent"]] or [0]))
-    age = time.time() - w["at"]
-    if w["scores"] is None or (age >= SCORES_MIN_AGE and (sig != w["sig"] or age >= SCORES_MAX_AGE)):
+    with _poll_lock:
+        live = cached(("live", meetid), LIVE_TTL, lambda: get_live(meetid))
+        w = _watch.setdefault(meetid, {"sig": None, "at": 0, "scores": None, "failed": 0})
+        sig = (live.get("modified"), live["progress"].get("posted"),
+               max([x["scoresid"] for x in live["recent"]] or [0]))
+        age = time.time() - w["at"]
+        backing_off = time.time() - w["failed"] < ERROR_BACKOFF
+        if w["scores"] is None and backing_off:
+            raise RuntimeError("MSO unavailable, retrying shortly")
+        if w["scores"] is None or (not backing_off and age >= SCORES_MIN_AGE and (sig != w["sig"] or age >= SCORES_MAX_AGE)):
+            try:
+                w["scores"] = get_scores(meetid)
+                w["at"] = time.time()
+                w["sig"] = sig
+            except Exception as e:
+                w["failed"] = time.time()
+                if w["scores"] is None:
+                    raise
+                print("scores refetch failed, keeping old: %s" % e, file=sys.stderr)
+        record(meetid, live, w["scores"])
+        return {"live": live, "scores": w["scores"], "scoresFetchedAt": w["at"], "serverTime": time.time()}
+
+
+# ---------- score log (every score in the order it was posted) ----------
+#
+# Times come from MSO's live feed ("posted N seconds ago"), which only covers
+# the last 10 minutes. Anything that shows up in the full results without
+# having been in the live feed is logged at the time we noticed it and marked
+# approx. Saved to disk so a restart of the same instance keeps it (Render's
+# free tier wipes the disk on redeploy or after sleeping).
+
+LOG_MAX = 5000
+_logs = {}
+_log_lock = threading.Lock()
+
+
+def _log_path(meetid):
+    return os.path.join(HERE, "log-%d.json" % meetid)
+
+
+def _get_log(meetid):
+    lg = _logs.get(meetid)
+    if lg is None:
+        lg = {"entries": [], "seen": {}, "seq": 0, "baselined": False}
         try:
-            w["scores"] = get_scores(meetid)
-            w["at"] = time.time()
-            w["sig"] = sig
-        except Exception as e:
-            if w["scores"] is None:
-                raise
-            print("scores refetch failed, keeping old: %s" % e, file=sys.stderr)
-    return {"live": live, "scores": w["scores"], "scoresFetchedAt": w["at"], "serverTime": time.time()}
+            with open(_log_path(meetid)) as f:
+                saved = json.load(f)
+            lg["entries"] = saved.get("entries", [])
+            lg["seq"] = max([e["id"] for e in lg["entries"]] or [0])
+            lg["seen"] = saved.get("seen", {})
+            lg["baselined"] = bool(lg["seen"])
+        except (OSError, ValueError):
+            pass
+        _logs[meetid] = lg
+    return lg
+
+
+def _save_log(meetid, lg):
+    tmp = _log_path(meetid) + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump({"entries": lg["entries"], "seen": lg["seen"]}, f)
+        os.replace(tmp, _log_path(meetid))
+    except OSError as e:
+        print("could not save log: %s" % e, file=sys.stderr)
+
+
+def record(meetid, live, scores):
+    """Add any score we haven't logged yet. Called after every poll."""
+    now = time.time()
+    by_id = {r["scoresid"]: r for r in scores or []}
+    with _log_lock:
+        lg = _get_log(meetid)
+        seen, added = lg["seen"], []
+
+        def add(sid, ev_i, score, place, t, approx, extra):
+            key = "%d:%d" % (sid, ev_i)
+            old = seen.get(key)
+            if score is None or old == score:
+                return
+            seen[key] = score
+            r = by_id.get(sid, {})
+            evs = EVENTS.get(r.get("type"), EVENTS["ARTW"])
+            lg["seq"] += 1
+            e = {
+                "id": lg["seq"], "t": round(t), "approx": approx,
+                "scoresid": sid, "name": r.get("name") or extra.get("name", ""),
+                "gym": r.get("gym") or extra.get("gym", ""),
+                "level": r.get("level"), "session": r.get("session"), "div": r.get("div"),
+                "event": evs[ev_i] if 0 <= ev_i < len(evs) else str(ev_i + 1),
+                "score": score, "place": place or None,
+                "aa": extra.get("aa", r.get("aa")), "aaPlace": extra.get("aaPlace", r.get("aaPlace")),
+                "corrected": old is not None,
+            }
+            added.append(e)
+
+        # 1) Live feed: exact posting times. If a score was corrected, the feed
+        #    can hold both versions, so keep only the newest per gymnast+event.
+        newest = {}
+        for x in live.get("recent") or []:
+            try:
+                k = (x["scoresid"], int(x["event"]) - 1)
+            except (TypeError, ValueError):
+                continue
+            if k not in newest or x["secondsAgo"] < newest[k]["secondsAgo"]:
+                newest[k] = x
+        for (sid, ev_i), x in sorted(newest.items(), key=lambda kv: -kv[1]["secondsAgo"]):
+            add(sid, ev_i, x["score"], x["place"], now - x["secondsAgo"], False, x)
+
+        # 2) Full results: catch anything the live feed missed.
+        if scores is not None:
+            for r in scores:
+                for i, s in enumerate(r["scores"]):
+                    if s is None:
+                        continue
+                    if not lg["baselined"]:
+                        seen.setdefault("%d:%d" % (r["scoresid"], i), s)  # already posted before we started
+                    else:
+                        add(r["scoresid"], i, s, r["places"][i], now, True, {})
+            lg["baselined"] = True
+
+        if added:
+            added.sort(key=lambda e: e["t"])
+            lg["entries"].extend(added)
+            lg["entries"].sort(key=lambda e: (e["t"], e["id"]))
+            del lg["entries"][:-LOG_MAX]
+            _save_log(meetid, lg)
+
+
+def get_log(meetid, since):
+    try:
+        poll(meetid)
+    except Exception as e:  # still return what we have
+        print("poll for log failed: %s" % e, file=sys.stderr)
+    live = (_cache.get(("live", meetid)) or (0, {}))[1]
+    with _log_lock:
+        lg = _get_log(meetid)
+        entries = [e for e in lg["entries"] if e["id"] > since]
+        latest = lg["seq"]
+    return {"entries": entries, "latest": latest, "serverTime": time.time(),
+            "status": live.get("status"), "progress": live.get("progress") or {}}
+
+
+def watcher():
+    """Keep logging the configured meets even when nobody has the page open
+    (while the server is awake)."""
+    while True:
+        for mid in MEETS:
+            try:
+                poll(mid)
+            except Exception as e:
+                print("watcher poll failed for %s: %s" % (mid, e), file=sys.stderr)
+        live = any(re.search(r"progress|live", ((_cache.get(("live", m)) or (0, {}))[1].get("status") or ""), re.I)
+                   for m in MEETS)
+        time.sleep(LIVE_TTL if live else 120)
 
 
 # ---------- HTTP ----------
@@ -267,11 +423,18 @@ class H(BaseHTTPRequestHandler):
                 if MEETS:
                     return self.send(200, json.dumps([]))
                 return self.send(200, json.dumps(cached("meets", HOME_TTL, get_meets)))
-            m = re.fullmatch(r"/api/meet/(\d+)(/poll)?", path)
+            m = re.fullmatch(r"/api/meet/(\d+)(/poll|/log)?", path)
             if m:
                 mid = int(m.group(1))
                 if MEETS and mid not in MEETS:
                     return self.send(404, json.dumps({"error": "This tracker is set up for meet %s only" % MEETS[0]}))
+                if m.group(2) == "/log":
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    try:
+                        since = int((qs.get("since") or ["0"])[0])
+                    except ValueError:
+                        since = 0
+                    return self.send(200, json.dumps(get_log(mid, since)))
                 if m.group(2):
                     return self.send(200, json.dumps(poll(mid)))
                 return self.send(200, json.dumps(cached(("info", mid), INFO_TTL, lambda: get_info(mid))))
@@ -283,4 +446,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("Gym score tracker on http://localhost:%d" % PORT)
+    if MEETS and os.environ.get("NO_WATCHER") != "1":
+        threading.Thread(target=watcher, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), H).serve_forever()

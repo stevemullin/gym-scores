@@ -61,6 +61,19 @@ tr.fav td{background:var(--accent-soft)}
 .grouph{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px}
 .err{background:#fee4e2;color:#912018;border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--mute)}
+.btn{display:inline-block;text-decoration:none;font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;background:var(--accent);color:#fff}
+.btn.ghost{background:var(--accent-soft);color:var(--accent)}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:62px 1fr auto;gap:2px 10px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
+.log li.fav{background:var(--accent-soft)} .log li.fav .who{font-weight:700}
+.log li.new{animation:slidein .5s ease-out,flash 8s ease-out}
+@keyframes slidein{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.log .t{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.log .who{min-width:0} .log .who .g{display:block;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.log .sc{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.log .sc b{font-size:18px} .log .sc .pl{display:block;font-size:11px;color:var(--mute)}
+.evp{display:inline-block;min-width:26px;text-align:center;font-size:11px;font-weight:700;padding:1px 5px;border-radius:6px;background:var(--accent-soft);color:var(--accent);margin-right:4px}
+.daysep{font-size:12px;font-weight:600;color:var(--mute);padding:10px 6px 4px}
 @media (max-width:640px){
   main{padding:4px} .card{padding:12px 6px}
   table{font-size:13px} th,td{padding:5px 2px} .hide-sm{display:none}
@@ -101,11 +114,14 @@ async function api(path){
 
 // ---------- routing ----------
 let stopPolling = () => {};
+let routeGen = 0; // bumps on every navigation so a stale page load can bail out
 function route(){
+  routeGen++;
   stopPolling(); stopPolling = () => {};
   $('#pollstate').textContent = '';
-  const m = location.hash.match(/^#\/meet\/(\d+)/);
-  if (m) showMeet(+m[1]);
+  const m = location.hash.match(/^#\/meet\/(\d+)(\/log)?/);
+  if (m && m[2]) showLog(+m[1]);
+  else if (m) showMeet(+m[1]);
   else if (window.LOCKED_MEET) location.replace('#/meet/' + window.LOCKED_MEET);
   else showHome();
 }
@@ -162,9 +178,10 @@ async function showHome(){
 // ---------- meet view ----------
 async function showMeet(id){
   app.innerHTML = '<div class="empty">Loading meet…</div>';
-  let info;
+  let info; const gen = routeGen;
   try { info = await api('/api/meet/' + id); }
-  catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back to meets</a>`; return; }
+  catch (e) { if (gen === routeGen) app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back to meets</a>`; return; }
+  if (gen !== routeGen) return;
   document.title = info.name + ' · Meet Tracker';
   const ev = info.events;
   const state = { data: null, prev: new Map(), filter: {q:'', session:'', level:'', gym:'', favOnly:false}, sort: {col:'aa', dir:-1}, lastOk: 0, error: null, seenRecent: new Set() };
@@ -175,7 +192,8 @@ async function showMeet(id){
       <div class="row" style="justify-content:space-between;align-items:flex-start">
         <div><h1>${esc(info.name)}</h1>
           <div class="mute small">${esc(info.city)}${info.state ? ', ' + esc(info.state) : ''} · ${esc(info.dates)}${info.host ? ' · ' + esc(info.host) : ''}</div></div>
-        <a class="small" href="${esc(info.msoUrl)}" target="_blank" rel="noopener">Open on MSO ↗</a>
+        <div style="text-align:right"><a class="btn" href="#/meet/${id}/log">Live log</a>
+          <div style="margin-top:6px"><a class="small" href="${esc(info.msoUrl)}" target="_blank" rel="noopener">Open on MSO ↗</a></div></div>
       </div>
       <div id="status" class="row small" style="margin-top:8px"></div>
     </div>
@@ -371,6 +389,143 @@ async function showMeet(id){
   document.addEventListener('visibilitychange', onVis);
   stopPolling = () => { alive = false; clearTimeout(timer); clearInterval(clock); document.removeEventListener('visibilitychange', onVis); };
   state.changed = new Set();
+  tick();
+}
+
+// ---------- live log: every score in the order it was posted ----------
+async function showLog(id){
+  app.innerHTML = '<div class="empty">Loading log…</div>';
+  let info; const gen = routeGen;
+  try { info = await api('/api/meet/' + id); }
+  catch (e) { if (gen === routeGen) app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back</a>`; return; }
+  if (gen !== routeGen) return;
+  document.title = 'Live log · ' + info.name;
+  const CKEY = 'gymtracker.log.' + id;
+  const st = { entries: [], latest: 0, lastOk: 0, f: {q:'', session:'', level:'', gym:'', favOnly:false}, fresh: new Set() };
+  // Keep a copy in this browser too, so the log survives a server restart.
+  try { const c = JSON.parse(localStorage.getItem(CKEY)); if (c && c.entries) { st.entries = c.entries; st.latest = c.latest || 0; } } catch {}
+  try { Object.assign(st.f, JSON.parse(sessionStorage.getItem('gymtracker.lf.' + id)) || {}); } catch {}
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><h1>Live log</h1><div class="mute small">${esc(info.name)}</div></div>
+        <a class="btn ghost" href="#/meet/${id}">Standings</a>
+      </div>
+      <div id="lstatus" class="row small" style="margin-top:8px"></div>
+    </div>
+    <div id="errbox"></div>
+    <div class="card">
+      <div class="row" style="margin-bottom:6px">
+        <input id="fq" placeholder="Search gymnast or gym" style="flex:1;min-width:160px">
+        <select id="fs"></select><select id="fl"></select><select id="fg"></select>
+        <label class="small"><input type="checkbox" id="ff"> Starred only</label>
+      </div>
+      <div id="loglist"><div class="empty">Loading…</div></div>
+    </div>`;
+  const f = st.f;
+  $('#fq').value = f.q; $('#ff').checked = f.favOnly;
+  const saveF = () => { try { sessionStorage.setItem('gymtracker.lf.' + id, JSON.stringify(f)); } catch {} };
+  $('#fq').oninput = e => { f.q = e.target.value; saveF(); draw(); };
+  $('#fs').onchange = e => { f.session = e.target.value; saveF(); draw(); };
+  $('#fl').onchange = e => { f.level = e.target.value; saveF(); draw(); };
+  $('#fg').onchange = e => { f.gym = e.target.value; saveF(); draw(); };
+  $('#ff').onchange = e => { f.favOnly = e.target.checked; saveF(); draw(); };
+
+  const natural = (a, b) => String(a).localeCompare(String(b), undefined, {numeric:true});
+  function fillSelect(sel, values, cur, label){
+    const el = $(sel), sig = values.join('|');
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.innerHTML = `<option value="">${label}</option>` + values.map(v => `<option>${esc(v)}</option>`).join('');
+    el.value = values.includes(cur) ? cur : '';
+  }
+  const placeCls = p => { const n = parseInt(p); return n === 1 ? 'p1' : n === 2 ? 'p2' : n === 3 ? 'p3' : ''; };
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'});
+  const day = t => new Date(t * 1000).toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'});
+
+  function draw(){
+    const all = st.entries;
+    fillSelect('#fs', [...new Set(all.map(e => e.session).filter(Boolean))].sort(natural), f.session, 'All sessions');
+    fillSelect('#fl', [...new Set(all.map(e => e.level).filter(Boolean))].sort(natural), f.level, 'All levels');
+    fillSelect('#fg', [...new Set(all.map(e => e.gym).filter(Boolean))].sort(), f.gym, 'All gyms');
+    const q = f.q.toLowerCase();
+    const rows = all.filter(e =>
+      (!f.session || e.session === f.session) && (!f.level || e.level === f.level) &&
+      (!f.gym || e.gym === f.gym) && (!f.favOnly || isFav(e)) &&
+      (!q || (e.name + ' ' + e.gym).toLowerCase().includes(q))).slice(-500).reverse();
+    if (!rows.length) {
+      $('#loglist').innerHTML = `<div class="empty">${all.length ? 'No scores match these filters.' : 'No scores yet. New scores appear here as soon as they are posted.'}</div>`;
+      return;
+    }
+    let lastDay = '', html = '';
+    for (const e of rows) {
+      const d = day(e.t);
+      if (d !== lastDay) { html += `<li class="daysep">${esc(d)}</li>`; lastDay = d; }
+      const meta = [e.level && 'L' + e.level, e.session && 'S' + e.session].filter(Boolean).join(' · ');
+      html += `<li class="${isFav(e) ? 'fav' : ''} ${st.fresh.has(e.id) ? 'new' : ''}">
+        <span class="t">${e.approx ? '~' : ''}${esc(clock(e.t))}</span>
+        <span class="who"><span class="evp">${esc(e.event)}</span>${esc(e.name)}
+          <span class="g">${esc(e.gym)}${meta ? ' · ' + esc(meta) : ''}${e.corrected ? ' · corrected' : ''}</span></span>
+        <span class="sc"><b>${fmt(e.score)}</b>${e.place ? `<span class="pl ${placeCls(e.place)}">place ${esc(e.place)}</span>` : ''}</span>
+      </li>`;
+    }
+    $('#loglist').innerHTML = `<ul class="log">${html}</ul>`;
+  }
+
+  function drawStatus(d){
+    const p = d.progress || {}, isLive = /progress|live/i.test(d.status || '');
+    const bits = [`<span class="pill ${isLive ? 'live' : ''}">${esc(d.status || 'Unknown')}</span>`];
+    if (p.session) bits.push(`Session ${esc(p.session)}`);
+    if (p.rotation) bits.push(`Rotation ${esc(p.rotation)}${p.totalRotations ? ' of ' + esc(p.totalRotations) : ''}`);
+    bits.push(`<span class="mute">${st.entries.length} scores logged</span>`);
+    $('#lstatus').innerHTML = bits.join(' · ');
+  }
+
+  function notify(list){
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    for (const e of list) if (isFav(e))
+      new Notification(`${e.name}: ${fmt(e.score)} on ${e.event}`, {body: `${e.place ? 'Place ' + e.place + ' · ' : ''}${e.gym}`});
+  }
+
+  let timer = null, alive = true, first = true;
+  async function tick(){
+    timer = null;
+    if (!alive) return;
+    if (document.hidden) { $('#pollstate').innerHTML = '<span class="dot"></span>paused (tab hidden)'; return; }
+    let d = null;
+    try {
+      // If the server restarted, its numbering starts over: refetch everything.
+      d = await api(`/api/meet/${id}/log?since=${st.latest}`);
+      if (!alive) return;
+      if (d.latest < st.latest) d = await api(`/api/meet/${id}/log?since=0`);
+      const have = new Set(st.entries.map(e => e.scoresid + ':' + e.event + ':' + e.score));
+      const add = d.entries.filter(e => !have.has(e.scoresid + ':' + e.event + ':' + e.score));
+      st.fresh = first ? new Set() : new Set(add.map(e => e.id));
+      if (add.length) {
+        st.entries = st.entries.concat(add).sort((a, b) => a.t - b.t).slice(-3000);
+        try { localStorage.setItem(CKEY, JSON.stringify({entries: st.entries, latest: d.latest})); } catch {}
+        if (!first) notify(add);
+      }
+      st.latest = d.latest; st.lastOk = Date.now(); first = false;
+      $('#errbox').innerHTML = '';
+      drawStatus(d); draw();
+    } catch (e) {
+      $('#errbox').innerHTML = `<div class="err">Couldn't get new scores: ${esc(e.message)}. Retrying.</div>`;
+      if (first) draw();
+    }
+    const live = d && /progress|live/i.test(d.status || '');
+    timer = setTimeout(tick, (live ? 15 : 60) * 1000);
+  }
+  const clk = setInterval(() => {
+    if (!st.lastOk || document.hidden) return;
+    const s = Math.round((Date.now() - st.lastOk) / 1000);
+    $('#pollstate').innerHTML = `<span class="dot on"></span>updated ${s < 5 ? 'just now' : s + 's ago'}`;
+  }, 1000);
+  const onVis = () => { if (!document.hidden && !timer && alive) tick(); };
+  document.addEventListener('visibilitychange', onVis);
+  stopPolling = () => { alive = false; clearTimeout(timer); clearInterval(clk); document.removeEventListener('visibilitychange', onVis); };
+  draw();
   tick();
 }
 

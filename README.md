@@ -13,11 +13,16 @@ A small live-score page for one MeetScoresOnline meet, made for following along 
 - "Just posted" strip from MSO's live feed, and changed scores flash yellow
 - Checks for new scores every 20 seconds while the meet is in progress (60 seconds otherwise), and pauses while the tab is hidden
 - Optional phone alert when a starred gymnast gets a new score (the 🔔 button)
+- **Live log** (button on the meet page, or `#/meet/<id>/log`): every score in the order it was posted, newest first, with the time, event, place, and the same filters. Starred gymnasts are bold. Times marked `~` were noticed in the full results rather than the live feed, so they're approximate.
 
 ## How it gets data
 `server.py` (plain Python, no dependencies) calls MSO's own JSON endpoints and caches the results.
 All visitors share that cache, and the server waits at least 2 seconds between requests to MSO.
 It reads the live feed at most every 20 seconds, and reloads the full results only when the feed shows something new (at least every 2 minutes).
+If an MSO request fails, it isn't retried for 30 seconds, and visitors keep seeing the last good data.
+So the load on MSO stays the same however many people have the page open (tested: 20 phones refreshing constantly for a minute caused 8 MSO requests).
+While the server is awake, a background loop keeps the live log recording even if nobody has the page open.
+The log is also saved to a file and in each phone's browser. Render's free tier wipes the server's copy on redeploy or after it sleeps, so leave a tab open during the meet.
 See FINDINGS.md for the endpoints.
 
 ## Change the meet
