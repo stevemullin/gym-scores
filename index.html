@@ -118,6 +118,16 @@ const FKEY = 'gymtracker.favs';
 function loadFavs(){ try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch { return {}; } }
 function saveFavs(f){ try { localStorage.setItem(FKEY, JSON.stringify(f)); } catch {} }
 let favs = loadFavs(); // key "name|gym" (lowercase) -> {name, gym}
+let CFG = {};
+// First visit on this phone: star the configured athletes (e.g. Audrey) once.
+function seedFavs(rows){
+  try { if (localStorage.getItem('gymtracker.seeded')) return; } catch { return; }
+  const names = (CFG.star || []).map(n => n.toLowerCase());
+  if (!names.length || !rows.length) return;
+  for (const r of rows) if (names.includes((r.name || '').toLowerCase()) && !isFav(r)) toggleFav(r);
+  try { localStorage.setItem('gymtracker.seeded', '1'); } catch {}
+}
+function defaultFilter(saved){ return saved ? {} : (CFG.defaultLevel ? {level: CFG.defaultLevel} : {}); }
 const fkey = r => (r.name + '|' + r.gym).toLowerCase();
 const isFav = r => !!favs[fkey(r)];
 function toggleFav(r){ const k = fkey(r); if (favs[k]) delete favs[k]; else favs[k] = {name:r.name, gym:r.gym}; saveFavs(favs); }
@@ -204,7 +214,8 @@ async function showMeet(id){
   document.title = info.name + ' · Meet Tracker';
   const ev = info.events;
   const state = { data: null, prev: new Map(), filter: {q:'', session:'', level:'', gym:'', favOnly:false}, sort: {col:'aa', dir:-1}, lastOk: 0, error: null, seenRecent: new Set() };
-  try { Object.assign(state.filter, JSON.parse(sessionStorage.getItem('gymtracker.f.' + id)) || {}); } catch {}
+  { let saved = null; try { saved = JSON.parse(sessionStorage.getItem('gymtracker.f.' + id)); } catch {}
+    Object.assign(state.filter, defaultFilter(saved), saved || {}); }
 
   app.innerHTML = `
     <div class="card">
@@ -349,7 +360,8 @@ async function showMeet(id){
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(r);
     }
-    const keys = [...groups.keys()].sort((a, b) => { const [l1, d1] = a.split('\u0000'), [l2, d2] = b.split('\u0000'); return natural(l1, l2) || natural(d1, d2); });
+    const hasFav = k => groups.get(k).some(isFav) ? 0 : 1; // groups with a starred gymnast first
+    const keys = [...groups.keys()].sort((a, b) => { const [l1, d1] = a.split('\u0000'), [l2, d2] = b.split('\u0000'); return hasFav(a) - hasFav(b) || natural(l1, l2) || natural(d1, d2); });
     $('#groups').innerHTML = keys.map(k => {
       const [lev, div] = k.split('\u0000'), g = groups.get(k);
       const sessions = [...new Set(g.map(r => r.session))].sort(natural).join(', ');
@@ -388,6 +400,7 @@ async function showMeet(id){
         if (old && state.data) vals.forEach((v, i) => { if (v !== old[i]) state.changed.add(r.scoresid + ':' + (i === r.scores.length ? 'aa' : i)); });
         state.prev.set(r.scoresid, vals);
       }
+      seedFavs(d.scores);
       state.data = d; state.lastOk = Date.now(); state.error = null;
       notifyFavs(d); state.firstLoadDone = true;
       $('#errbox').innerHTML = '';
@@ -423,7 +436,8 @@ async function showLog(id){
   const st = { entries: [], latest: 0, lastOk: 0, f: {q:'', session:'', level:'', gym:'', favOnly:false}, fresh: new Set() };
   // Keep a copy in this browser too, so the log survives a server restart.
   try { const c = JSON.parse(localStorage.getItem(CKEY)); if (c && c.entries) { st.entries = c.entries; st.latest = c.latest || 0; } } catch {}
-  try { Object.assign(st.f, JSON.parse(sessionStorage.getItem('gymtracker.lf.' + id)) || {}); } catch {}
+  { let saved = null; try { saved = JSON.parse(sessionStorage.getItem('gymtracker.lf.' + id)); } catch {}
+    Object.assign(st.f, defaultFilter(saved), saved || {}); }
 
   app.innerHTML = `
     <div class="card">
@@ -520,6 +534,7 @@ async function showLog(id){
       if (d.latest < st.latest) d = await api(`/api/meet/${id}/log?since=0`);
       const have = new Set(st.entries.map(e => e.scoresid + ':' + e.event + ':' + e.score));
       const add = d.entries.filter(e => !have.has(e.scoresid + ':' + e.event + ':' + e.score));
+      seedFavs(d.entries);
       st.fresh = first ? new Set() : new Set(add.map(e => e.id));
       if (add.length) {
         st.entries = st.entries.concat(add).sort((a, b) => a.t - b.t).slice(-3000);
@@ -662,7 +677,7 @@ async function showAthlete(gid){
 
 (async () => {
   try {
-    const cfg = await api('/api/config');
+    const cfg = await api('/api/config'); CFG = cfg;
     for (const gid of cfg.athletes || []) {
       api('/api/athlete/' + gid).then(a => {
         $('#athletelinks').insertAdjacentHTML('beforeend', `<a class="btn ghost" href="#/athlete/${gid}">${esc(a.name.split(' ')[0])}</a>`);

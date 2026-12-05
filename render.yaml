@@ -12,3 +12,5 @@ services:
         value: "37407"
       - key: ATHLETES
         value: "1041821"
+      - key: DEFAULT_LEVEL
+        value: "6"

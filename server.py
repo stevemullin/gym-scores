@@ -27,6 +27,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MEETS = [int(x) for x in os.environ.get("MEETS", "").replace(" ", "").split(",") if x]
 # Comma-separated MSO athlete IDs that get a history page (#/athlete/<id>).
 ATHLETES = [int(x) for x in os.environ.get("ATHLETES", "").replace(" ", "").split(",") if x]
+# Level the standings and live log show by default (a visitor can change it).
+DEFAULT_LEVEL = os.environ.get("DEFAULT_LEVEL", "").strip()
 HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
 
 # Politeness knobs
@@ -467,7 +469,14 @@ class H(BaseHTTPRequestHandler):
             if path == "/healthz":
                 return self.send(200, json.dumps({"ok": True}))
             if path == "/api/config":
-                return self.send(200, json.dumps({"meets": MEETS, "athletes": ATHLETES}))
+                star = []
+                for gid in ATHLETES:  # athletes with a page are starred by default
+                    try:
+                        star.append(cached(("athlete", gid), ATHLETE_TTL, lambda: get_athlete(gid))["name"])
+                    except Exception:
+                        pass
+                return self.send(200, json.dumps({"meets": MEETS, "athletes": ATHLETES,
+                                                  "defaultLevel": DEFAULT_LEVEL, "star": star}))
             m = re.fullmatch(r"/api/athlete/(\d+)", path)
             if m:
                 gid = int(m.group(1))
