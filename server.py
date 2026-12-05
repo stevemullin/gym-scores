@@ -455,7 +455,7 @@ def watcher():
                 poll(mid)
             except Exception as e:
                 print("watcher poll failed for %s: %s" % (mid, e), file=sys.stderr)
-        live = any(re.search(r"progress|live", ((_cache.get(("live", m)) or (0, {}))[1].get("status") or ""), re.I)
+        live = any(re.search(r"prog|live|session", ((_cache.get(("live", m)) or (0, {}))[1].get("status") or ""), re.I)
                    for m in MEETS)
         time.sleep(LIVE_TTL if live else 120)
 

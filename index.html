@@ -100,6 +100,34 @@ tr.team.fav td{background:var(--accent-soft)}
 .evs div{background:var(--bg);border-radius:8px;padding:4px 6px;text-align:center;font-size:13px}
 .evs .e{display:block;font-size:11px;color:var(--mute)} .evs .pl{font-size:11px;color:var(--mute)}
 .evs .pb{outline:2px solid var(--gold);outline-offset:-2px}
+/* ---------- podium ---------- */
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
+.pod-hero{text-align:center;padding:18px 8px 4px}
+.pod-hero .kick{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.pod-hero h1{font-size:26px;margin:4px 0}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+.badge.final{background:var(--good);color:#fff}
+.reveal{min-height:24px;text-align:center;font-size:17px;font-weight:600;color:var(--mute);margin:14px 0 6px;transition:opacity .5s}
+.podium{display:grid;grid-template-columns:1fr 1.15fr 1fr;align-items:end;gap:8px;margin:10px 0 4px;min-height:330px}
+.pcol{display:flex;flex-direction:column;align-items:center;text-align:center;opacity:0;transform:translateY(30px);transition:opacity .6s,transform .6s cubic-bezier(.2,1.4,.4,1)}
+.pcol.up{opacity:1;transform:none}
+.pcol .medal{font-size:34px;line-height:1}
+.pcol .nm{font-weight:700;font-size:15px;margin-top:4px;word-break:break-word}
+.pcol .gy{font-size:12px;color:var(--mute)}
+.pcol .sc{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;margin:4px 0 6px}
+.pcol .blk{width:100%;border-radius:10px 10px 0 0;display:flex;align-items:flex-start;justify-content:center;padding-top:8px;font-size:30px;font-weight:800;color:#fff}
+.p1c .blk{height:150px;background:linear-gradient(180deg,#f2c94c,#b88a00)}
+.p2c .blk{height:110px;background:linear-gradient(180deg,#c0c8d2,#7a8594)}
+.p3c .blk{height:80px;background:linear-gradient(180deg,#d49a6a,#a0622d)}
+.pcol.me .nm{color:var(--accent)} .pcol.me .nm::before{content:'★ ';color:var(--gold)}
+.pcol.me.p1c .medal{animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px) rotate(-6deg)}}
+.mymedals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mymedals > div{border:1px solid var(--line);border-radius:10px;padding:8px 4px;text-align:center}
+.mymedals .e{font-size:12px;color:var(--mute)} .mymedals .m{font-size:26px} .mymedals .v{font-weight:700;font-variant-numeric:tabular-nums}
+.evpod{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.evpod ol{margin:4px 0 0;padding:0;list-style:none} .evpod li{font-size:13px;margin:2px 0} .evpod li .pl{display:inline-block;min-width:24px;color:var(--mute);font-weight:600} .evpod li.me{font-weight:700;color:var(--accent)}
+@media (prefers-reduced-motion: reduce){.pcol{transition:none}.pcol.me.p1c .medal{animation:none}}
 @media (max-width:640px){
   main{padding:4px} .card{padding:12px 6px}
   table{font-size:13px} th,td{padding:5px 2px} .hide-sm{display:none}
@@ -159,9 +187,10 @@ function route(){
   routeGen++;
   stopPolling(); stopPolling = () => {};
   $('#pollstate').textContent = '';
-  const m = location.hash.match(/^#\/meet\/(\d+)(\/log)?/);
+  const m = location.hash.match(/^#\/meet\/(\d+)(\/log|\/podium)?/);
   const a = location.hash.match(/^#\/athlete\/(\d+)/);
   if (a) showAthlete(+a[1]);
+  else if (m && m[2] === '/podium') showPodium(+m[1]);
   else if (m && m[2]) showLog(+m[1]);
   else if (m) showMeet(+m[1]);
   else if (window.LOCKED_MEET) location.replace('#/meet/' + window.LOCKED_MEET);
@@ -235,7 +264,7 @@ async function showMeet(id){
       <div class="row" style="justify-content:space-between;align-items:flex-start">
         <div><h1>${esc(info.name)}</h1>
           <div class="mute small">${esc(info.city)}${info.state ? ', ' + esc(info.state) : ''} · ${esc(info.dates)}${info.host ? ' · ' + esc(info.host) : ''}</div></div>
-        <div style="text-align:right"><a class="btn" href="#/meet/${id}/log">Live log</a>
+        <div style="text-align:right"><a class="btn" href="#/meet/${id}/log">Live log</a> <a class="btn ghost" href="#/meet/${id}/podium">🏆 Podium</a>
           <div style="margin-top:6px"><a class="small" href="${esc(info.msoUrl)}" target="_blank" rel="noopener">Open on MSO ↗</a></div></div>
       </div>
       <div id="status" class="row small" style="margin-top:8px"></div>
@@ -327,7 +356,7 @@ async function showMeet(id){
   function drawStatus(){
     const d = state.data; if (!d) return;
     const L = d.live, p = L.progress || {};
-    const isLive = /progress|live/i.test(L.status || '');
+    const isLive = /prog|live|session/i.test(L.status || '');
     const bits = [`<span class="pill ${isLive ? 'live' : ''}">${esc(L.status || 'Unknown')}</span>`];
     if (p.session) bits.push(`Session ${esc(p.session)}`);
     if (p.rotation) bits.push(`Rotation ${esc(p.rotation)}${p.totalRotations ? ' of ' + esc(p.totalRotations) : ''}`);
@@ -423,7 +452,7 @@ async function showMeet(id){
       state.error = e.message;
       $('#errbox').innerHTML = `<div class="err">Couldn't reach MeetScoresOnline: ${esc(e.message)}. Retrying.</div>`;
     }
-    const live = state.data && /progress|live/i.test(state.data.live.status || '');
+    const live = state.data && /prog|live|session/i.test(state.data.live.status || '');
     timer = setTimeout(tick, (live ? 20 : 60) * 1000);
   }
   const clock = setInterval(() => {
@@ -522,7 +551,7 @@ async function showLog(id){
   }
 
   function drawStatus(d){
-    const p = d.progress || {}, isLive = /progress|live/i.test(d.status || '');
+    const p = d.progress || {}, isLive = /prog|live|session/i.test(d.status || '');
     const bits = [`<span class="pill ${isLive ? 'live' : ''}">${esc(d.status || 'Unknown')}</span>`];
     if (p.session) bits.push(`Session ${esc(p.session)}`);
     if (p.rotation) bits.push(`Rotation ${esc(p.rotation)}${p.totalRotations ? ' of ' + esc(p.totalRotations) : ''}`);
@@ -563,7 +592,7 @@ async function showLog(id){
       $('#errbox').innerHTML = `<div class="err">Couldn't get new scores: ${esc(e.message)}. Retrying.</div>`;
       if (first) draw();
     }
-    const live = d && /progress|live/i.test(d.status || '');
+    const live = d && /prog|live|session/i.test(d.status || '');
     timer = setTimeout(tick, (live ? 15 : 60) * 1000);
   }
   const clk = setInterval(() => {
@@ -576,6 +605,101 @@ async function showLog(id){
   stopPolling = () => { alive = false; clearTimeout(timer); clearInterval(clk); document.removeEventListener('visibilitychange', onVis); };
   draw();
   tick();
+}
+
+// ---------- podium presentation ----------
+function confetti(ms = 4500){
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.getElementById('confetti')?.remove();
+  const c = document.createElement('canvas'); c.id = 'confetti'; document.body.appendChild(c);
+  const ctx = c.getContext('2d'), dpr = devicePixelRatio || 1;
+  const size = () => { c.width = innerWidth * dpr; c.height = innerHeight * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  size(); addEventListener('resize', size);
+  const colors = ['#f2c94c', '#b88a00', '#5b3fd6', '#a48bff', '#0e9384', '#2ed3b7', '#ff6b5e', '#ffffff'];
+  const P = [], t0 = performance.now();
+  const burst = (x, n) => { for (let i = 0; i < n; i++) P.push({ x, y: innerHeight * .35, vx: (Math.random() - .5) * 11, vy: -Math.random() * 13 - 4,
+    w: 6 + Math.random() * 6, h: 8 + Math.random() * 8, r: Math.random() * 6, vr: (Math.random() - .5) * .3,
+    c: colors[i % colors.length], shape: Math.random() < .25 ? 'circle' : 'rect' }); };
+  burst(innerWidth * .5, 160); setTimeout(() => burst(innerWidth * .15, 80), 250); setTimeout(() => burst(innerWidth * .85, 80), 450);
+  (function frame(now){
+    const t = now - t0; ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of P) {
+      p.vy += .32; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - Math.max(0, t - ms + 1200) / 1200);
+      ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      if (p.shape === 'circle') { ctx.beginPath(); ctx.arc(0, 0, p.w / 2, 0, 7); ctx.fill(); }
+      else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)) + 1);
+      ctx.restore();
+    }
+    if (t < ms) requestAnimationFrame(frame); else { removeEventListener('resize', size); c.remove(); }
+  })(t0);
+}
+
+async function showPodium(id){
+  app.innerHTML = '<div class="empty">Loading results…</div>';
+  const gen = routeGen;
+  let info, d;
+  try { [info, d] = await Promise.all([api('/api/meet/' + id), api(`/api/meet/${id}/poll`)]); }
+  catch (e) { if (gen === routeGen) app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back</a>`; return; }
+  if (gen !== routeGen) return;
+  const ev = info.events, all = d.scores;
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const star = all.find(isFav);
+  let level = q.get('level') || (star && star.level), div = q.get('div') ?? (star && star.div);
+  if (!level) { app.innerHTML = `<div class="card empty">Star a gymnast first, then come back for their division's podium.</div>`; return; }
+  const grp = all.filter(r => r.level === level && (r.div || '') === (div || ''));
+  const pn = p => parseInt(p) || 99;
+  const nm = r => r.name || '(name not shown)';
+  const ranked = grp.filter(r => r.aa != null).sort((a, b) => b.aa - a.aa);
+  const top = ranked.slice(0, 3);
+  const sessionLive = /prog|live|session/i.test(d.live.status || '') && grp.some(r => r.session === (d.live.progress || {}).session);
+  const final = grp.every(r => r.scores.every(x => x != null)) || !sessionLive;
+  const me = grp.find(isFav);
+  const medal = p => ({1: '🥇', 2: '🥈', 3: '🥉'})[pn(p)] || '';
+  document.title = `Podium · Level ${level}${div ? ' ' + div : ''}`;
+
+  const col = (r, cls) => r ? `<div class="pcol ${cls} ${isFav(r) ? 'me' : ''} ${isTeam(r) ? 'team' : ''}">
+      <div class="medal">${medal(r.aaPlace) || {p1c: '🥇', p2c: '🥈', p3c: '🥉'}[cls]}</div>
+      <div class="nm">${esc(nm(r))}</div><div class="gy">${esc(r.gym)}</div>
+      <div class="sc">${fmt(r.aa)}</div><div class="blk">${esc(r.aaPlace || '')}</div></div>` : '<div></div>';
+  const evTop = i => grp.filter(r => r.scores[i] != null).sort((a, b) => b.scores[i] - a.scores[i]).slice(0, 3);
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><a class="small" href="#/meet/${id}">← Standings</a>
+        <button id="again" class="small">🎉 Again</button></div>
+      <div class="pod-hero"><div class="kick">${esc(info.name)}</div>
+        <h1>Level ${esc(level)}${div ? ' · ' + esc(div) : ''}</h1>
+        <span class="badge ${final ? 'final' : ''}">${final ? 'Final results' : 'Unofficial · scoring in progress'}</span>
+        <div class="small mute" style="margin-top:4px">${grp.length} gymnasts · All-around</div></div>
+      <div class="reveal" id="reveal"></div>
+      <div class="podium">${col(top[1], 'p2c')}${col(top[0], 'p1c')}${col(top[2], 'p3c')}</div>
+    </div>
+    ${me ? `<div class="card"><h2>${esc(me.name.split(' ')[0])}'s events</h2><div class="mymedals">
+      ${ev.map((e, i) => `<div><div class="e">${e}</div><div class="m">${medal(me.places[i]) || '🎀'}</div>
+        <div class="v">${fmt(me.scores[i]) || '–'}</div><div class="small mute">${me.places[i] ? 'place ' + esc(me.places[i]) : ''}</div></div>`).join('')}
+      </div></div>` : ''}
+    <div class="card"><h2>Event podiums</h2><div class="evpod">
+      ${ev.map((e, i) => `<div><b>${e}</b><ol>${evTop(i).map(r => `<li class="${isFav(r) ? 'me' : ''}"><span class="pl">${esc(r.places[i] || '')}</span>${esc(nm(r))} · ${fmt(r.scores[i])}</li>`).join('')}</ol></div>`).join('')}
+    </div></div>`;
+
+  const cols = [...app.querySelectorAll('.pcol')];
+  const order = [cols[2], cols[0], cols[1]].filter(Boolean); // 3rd, 2nd, then 1st
+  const reveal = $('#reveal');
+  let timers = [];
+  function play(){
+    timers.forEach(clearTimeout); timers = [];
+    cols.forEach(c => c.classList.remove('up'));
+    reveal.style.opacity = 1;
+    reveal.textContent = 'And the all-around champion is…';
+    order.forEach((c, k) => timers.push(setTimeout(() => {
+      c.classList.add('up');
+      if (k === order.length - 1) { reveal.textContent = top[0] ? `🎉 ${nm(top[0])}!` : ''; confetti(); }
+    }, 700 + k * 900)));
+  }
+  $('#again').onclick = play;
+  stopPolling = () => { timers.forEach(clearTimeout); document.getElementById('confetti')?.remove(); };
+  play();
 }
 
 // ---------- athlete history ----------

@@ -20,6 +20,8 @@ A small live-score page for one MeetScoresOnline meet, made for following along 
 
 - **Defaults for family:** the standings and live log open on `DEFAULT_LEVEL` (6), athletes in `ATHLETES` are starred on a phone's first visit, and groups with a starred gymnast are listed first. Anyone can change filters or stars, and their choice sticks. Gymnasts from gyms in `TEAM` ("MLG,Main Line", prefix match) get a teal box in the standings, Just posted and live log.
 
+- **Podium** (`#/meet/<id>/podium`, 🏆 button on the meet page): all-around podium for the first starred gymnast's level and division (or `?level=6&div=...`), revealed 3rd, 2nd, 1st with confetti, plus that gymnast's event placings and each event's top 3. Shows "Unofficial" until every gymnast in the division has four scores or the session ends.
+
 ## How it gets data
 `server.py` (plain Python, no dependencies) calls MSO's own JSON endpoints and caches the results.
 All visitors share that cache, and the server waits at least 2 seconds between requests to MSO.
