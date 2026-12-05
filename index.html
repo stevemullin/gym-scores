@@ -61,7 +61,12 @@ tr.fav td{background:var(--accent-soft)}
 .grouph{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px}
 .err{background:#fee4e2;color:#912018;border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--mute)}
-@media (max-width:640px){ main{padding:10px} th,td{padding:5px 5px} .hide-sm{display:none} }
+@media (max-width:640px){
+  main{padding:8px} .card{padding:12px 10px}
+  table{font-size:13px} th,td{padding:5px 3px} .hide-sm{display:none}
+  td.name{min-width:0;max-width:118px;font-size:13px} td.name .g{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .star{font-size:15px;padding:0 2px} td .pl{font-size:10px}
+}
 </style>
 </head>
 <body>
@@ -230,7 +235,7 @@ async function showMeet(id){
 
   function rowHtml(r, rank){
     return `<tr class="${isFav(r) ? 'fav' : ''}">
-      <td class="l mute">${rank ?? ''}</td>
+      <td class="l mute hide-sm">${rank ?? ''}</td>
       <td class="l"><button class="star ${isFav(r) ? 'on' : ''}" data-id="${r.scoresid}" title="Star">★</button></td>
       <td class="l name">${esc(r.name)}<span class="g">${esc(r.gym)}</span></td>
       <td class="hide-sm">${esc(r.session)}</td>
@@ -241,7 +246,7 @@ async function showMeet(id){
   function tableHtml(rows){
     const arrow = c => state.sort.col === c ? (state.sort.dir < 0 ? ' ▾' : ' ▴') : '';
     return `<div class="tablewrap"><table><thead><tr>
-      <th class="l">#</th><th></th><th class="l" data-col="name">Gymnast${arrow('name')}</th><th class="hide-sm">Sess</th>
+      <th class="l hide-sm">#</th><th></th><th class="l" data-col="name">Gymnast${arrow('name')}</th><th class="hide-sm">Sess</th>
       ${ev.map((e, i) => `<th data-col="${i}">${e}${arrow(String(i))}</th>`).join('')}
       <th data-col="aa">AA${arrow('aa')}</th></tr></thead>
       <tbody>${rows.map((r, i) => rowHtml(r, state.sort.col === 'aa' && state.sort.dir < 0 && r.aa != null ? i + 1 : '')).join('')}</tbody></table></div>`;
