@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meet Tracker</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#667085; --line:#e4e7ec;
+  --accent:#5b3fd6; --accent-soft:#efeafe; --live:#d92d20; --good:#067647; --flash:#fff3b0;
+  --gold:#b88a00; --silver:#7a8594; --bronze:#a0622d;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1115; --card:#181b21; --ink:#e8eaed; --mute:#98a2b3; --line:#2a2f38;
+    --accent:#a48bff; --accent-soft:#2a2347; --live:#ff6b5e; --good:#47cd89; --flash:#5a4b00;
+    --gold:#f2c94c; --silver:#c0c8d2; --bronze:#d49a6a;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+header.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center}
+header.top a.home{font-weight:700;text-decoration:none;color:var(--ink)}
+header.top .sp{flex:1}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 10px}
+.mute{color:var(--mute)} .small{font-size:13px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button{cursor:pointer} button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--accent-soft);color:var(--accent)}
+.pill.live{background:var(--live);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:6px}
+.dot.on{background:var(--good);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.meets{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.meet{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.meet:hover{border-color:var(--accent)}
+.meet .n{font-weight:600}
+.ticker{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.tick{flex:0 0 auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-width:170px}
+.tick.fav{border-color:var(--accent);background:var(--accent-soft)}
+.tick b{font-size:17px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:12px;color:var(--mute);font-weight:600;cursor:pointer;user-select:none}
+th.l,td.l{text-align:left}
+td .pl{display:block;font-size:11px;color:var(--mute)}
+td.aa{font-weight:700}
+td.name{white-space:normal;min-width:150px}
+td.name .g{display:block;font-size:12px;color:var(--mute)}
+tr.fav td{background:var(--accent-soft)}
+.star{border:0;background:none;padding:0 4px;font-size:17px;color:var(--mute);cursor:pointer}
+.star.on{color:var(--gold)}
+.p1{color:var(--gold);font-weight:700}.p2{color:var(--silver);font-weight:700}.p3{color:var(--bronze);font-weight:700}
+.flash{animation:flash 6s ease-out}
+@keyframes flash{0%,40%{background:var(--flash)}100%{background:transparent}}
+.grouph{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px}
+.err{background:#fee4e2;color:#912018;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.empty{padding:20px;text-align:center;color:var(--mute)}
+@media (max-width:640px){ main{padding:10px} th,td{padding:5px 5px} .hide-sm{display:none} }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="#/">🤸 Meet Tracker</a>
+  <span class="sp"></span>
+  <span id="pollstate" class="small mute"></span>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s, el=document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => v == null ? '' : v.toFixed(3).replace(/0$/, '');
+const app = $('#app');
+
+// ---------- favorites (stored in this browser) ----------
+const FKEY = 'gymtracker.favs';
+function loadFavs(){ try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch { return {}; } }
+function saveFavs(f){ try { localStorage.setItem(FKEY, JSON.stringify(f)); } catch {} }
+let favs = loadFavs(); // key "name|gym" (lowercase) -> {name, gym}
+const fkey = r => (r.name + '|' + r.gym).toLowerCase();
+const isFav = r => !!favs[fkey(r)];
+function toggleFav(r){ const k = fkey(r); if (favs[k]) delete favs[k]; else favs[k] = {name:r.name, gym:r.gym}; saveFavs(favs); }
+
+async function api(path){
+  const r = await fetch(path);
+  const j = await r.json().catch(() => ({error: 'Bad response'}));
+  if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+// ---------- routing ----------
+let stopPolling = () => {};
+function route(){
+  stopPolling(); stopPolling = () => {};
+  $('#pollstate').textContent = '';
+  const m = location.hash.match(/^#\/meet\/(\d+)/);
+  if (m) showMeet(+m[1]);
+  else if (window.LOCKED_MEET) location.replace('#/meet/' + window.LOCKED_MEET);
+  else showHome();
+}
+addEventListener('hashchange', route);
+
+// ---------- home: meet list ----------
+async function showHome(){
+  document.title = 'Meet Tracker';
+  app.innerHTML = `
+    <div class="card">
+      <h2>Open a meet</h2>
+      <form id="go" class="row">
+        <input id="goid" placeholder="Paste a MeetScoresOnline link or meet ID" style="flex:1;min-width:220px">
+        <button class="primary">Open</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <input id="q" placeholder="Search meets" style="flex:1;min-width:160px">
+        <select id="st"><option value="">All states</option></select>
+      </div>
+      <div id="meetlist" class="empty">Loading meets from MeetScoresOnline…</div>
+    </div>`;
+  $('#go').onsubmit = e => {
+    e.preventDefault();
+    const m = $('#goid').value.match(/R?(\d{4,6})/);
+    if (m) location.hash = '#/meet/' + m[1];
+  };
+  let meets;
+  try { meets = await api('/api/meets'); }
+  catch (e) { $('#meetlist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const states = [...new Set(meets.map(m => m.state).filter(Boolean))].sort();
+  $('#st').innerHTML += states.map(s => `<option>${esc(s)}</option>`).join('');
+  try { $('#st').value = localStorage.getItem('gymtracker.state') || ''; } catch {}
+  const draw = () => {
+    const q = $('#q').value.toLowerCase(), st = $('#st').value;
+    try { localStorage.setItem('gymtracker.state', st); } catch {}
+    const list = meets.filter(m => (!st || m.state === st) && (!q || (m.name + ' ' + m.city).toLowerCase().includes(q)));
+    const card = m => `<a class="meet" href="#/meet/${m.meetid}">
+        <div class="row" style="justify-content:space-between"><span class="n">${esc(m.name)}</span>
+        ${m.active ? '<span class="pill live">LIVE</span>' : ''}</div>
+        <div class="small mute">${esc(m.city)} · ${esc(m.dates)}</div>
+        <div class="small">${esc(m.status)}${m.type === 'ARTM' ? ' · Men' : ''}</div></a>`;
+    const live = list.filter(m => m.active), rest = list.filter(m => !m.active);
+    $('#meetlist').className = '';
+    $('#meetlist').innerHTML =
+      (live.length ? `<h2>Live scoring</h2><div class="meets">${live.map(card).join('')}</div><br>` : '') +
+      (rest.length ? `<h2>Other meets</h2><div class="meets">${rest.map(card).join('')}</div>` : '') +
+      (!list.length ? '<div class="empty">No meets match.</div>' : '');
+  };
+  $('#q').oninput = draw; $('#st').onchange = draw; draw();
+}
+
+// ---------- meet view ----------
+async function showMeet(id){
+  app.innerHTML = '<div class="empty">Loading meet…</div>';
+  let info;
+  try { info = await api('/api/meet/' + id); }
+  catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Back to meets</a>`; return; }
+  document.title = info.name + ' · Meet Tracker';
+  const ev = info.events;
+  const state = { data: null, prev: new Map(), filter: {q:'', session:'', level:'', gym:'', favOnly:false}, sort: {col:'aa', dir:-1}, lastOk: 0, error: null, seenRecent: new Set() };
+  try { Object.assign(state.filter, JSON.parse(sessionStorage.getItem('gymtracker.f.' + id)) || {}); } catch {}
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><h1>${esc(info.name)}</h1>
+          <div class="mute small">${esc(info.city)}${info.state ? ', ' + esc(info.state) : ''} · ${esc(info.dates)}${info.host ? ' · ' + esc(info.host) : ''}</div></div>
+        <a class="small" href="${esc(info.msoUrl)}" target="_blank" rel="noopener">Open on MSO ↗</a>
+      </div>
+      <div id="status" class="row small" style="margin-top:8px"></div>
+    </div>
+    <div id="errbox"></div>
+    <div class="card" id="recentcard" hidden><h2>Just posted</h2><div id="recent" class="ticker"></div></div>
+    <div class="card" id="favcard" hidden><h2>My gymnasts</h2><div id="favs"></div></div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <input id="fq" placeholder="Search gymnast or gym" style="flex:1;min-width:160px">
+        <select id="fs"><option value="">All sessions</option></select>
+        <select id="fl"><option value="">All levels</option></select>
+        <select id="fg"><option value="">All gyms</option></select>
+        <label class="small"><input type="checkbox" id="ff"> Starred only</label>
+        <button id="notif" class="small" hidden>🔔 Alert me</button>
+      </div>
+      <div id="groups"><div class="empty">Loading scores…</div></div>
+    </div>`;
+
+  const f = state.filter;
+  $('#fq').value = f.q; $('#ff').checked = f.favOnly;
+  const saveF = () => { try { sessionStorage.setItem('gymtracker.f.' + id, JSON.stringify(f)); } catch {} };
+  $('#fq').oninput = e => { f.q = e.target.value; saveF(); drawGroups(); };
+  $('#fs').onchange = e => { f.session = e.target.value; saveF(); drawGroups(); };
+  $('#fl').onchange = e => { f.level = e.target.value; saveF(); drawGroups(); };
+  $('#fg').onchange = e => { f.gym = e.target.value; saveF(); drawGroups(); };
+  $('#ff').onchange = e => { f.favOnly = e.target.checked; saveF(); drawGroups(); };
+  if ('Notification' in window && Notification.permission === 'default') {
+    $('#notif').hidden = false;
+    $('#notif').onclick = () => Notification.requestPermission().then(() => $('#notif').hidden = true);
+  }
+  app.addEventListener('click', e => {
+    const b = e.target.closest('.star'); if (!b || !state.data) return;
+    const r = state.data.scores.find(x => x.scoresid == b.dataset.id); if (!r) return;
+    toggleFav(r); drawAll();
+  });
+  $('#groups').addEventListener('click', e => {
+    const th = e.target.closest('th[data-col]'); if (!th) return;
+    const c = th.dataset.col;
+    state.sort = state.sort.col === c ? {col:c, dir:-state.sort.dir} : {col:c, dir: c === 'name' ? 1 : -1};
+    drawGroups();
+  });
+
+  function fillSelect(sel, values, cur, label){
+    const el = $(sel);
+    if (el.dataset.sig === values.join('|')) return;
+    el.dataset.sig = values.join('|');
+    el.innerHTML = `<option value="">${label}</option>` + values.map(v => `<option>${esc(v)}</option>`).join('');
+    el.value = values.includes(cur) ? cur : '';
+  }
+  const natural = (a, b) => String(a).localeCompare(String(b), undefined, {numeric:true});
+
+  function placeCls(p){ const n = parseInt(p); return n === 1 ? 'p1' : n === 2 ? 'p2' : n === 3 ? 'p3' : ''; }
+  function cell(score, place, key, extra=''){
+    const changed = state.changed.has(key);
+    return `<td class="${extra}${changed ? ' flash' : ''}">${fmt(score)}${place ? `<span class="pl ${placeCls(place)}">${esc(place)}</span>` : ''}</td>`;
+  }
+
+  function rowHtml(r, rank){
+    return `<tr class="${isFav(r) ? 'fav' : ''}">
+      <td class="l mute">${rank ?? ''}</td>
+      <td class="l"><button class="star ${isFav(r) ? 'on' : ''}" data-id="${r.scoresid}" title="Star">★</button></td>
+      <td class="l name">${esc(r.name)}<span class="g">${esc(r.gym)}</span></td>
+      <td class="hide-sm">${esc(r.session)}</td>
+      ${r.scores.map((s, i) => cell(s, r.places[i], r.scoresid + ':' + i)).join('')}
+      ${cell(r.aa, r.aaPlace, r.scoresid + ':aa', 'aa')}
+    </tr>`;
+  }
+  function tableHtml(rows){
+    const arrow = c => state.sort.col === c ? (state.sort.dir < 0 ? ' ▾' : ' ▴') : '';
+    return `<div class="tablewrap"><table><thead><tr>
+      <th class="l">#</th><th></th><th class="l" data-col="name">Gymnast${arrow('name')}</th><th class="hide-sm">Sess</th>
+      ${ev.map((e, i) => `<th data-col="${i}">${e}${arrow(String(i))}</th>`).join('')}
+      <th data-col="aa">AA${arrow('aa')}</th></tr></thead>
+      <tbody>${rows.map((r, i) => rowHtml(r, state.sort.col === 'aa' && state.sort.dir < 0 && r.aa != null ? i + 1 : '')).join('')}</tbody></table></div>`;
+  }
+  function sortRows(rows){
+    const {col, dir} = state.sort;
+    const val = r => col === 'name' ? r.name : col === 'aa' ? r.aa : r.scores[+col];
+    return rows.slice().sort((a, b) => {
+      const x = val(a), y = val(b);
+      if (x == null && y == null) return a.name.localeCompare(b.name);
+      if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+    });
+  }
+
+  function drawStatus(){
+    const d = state.data; if (!d) return;
+    const L = d.live, p = L.progress || {};
+    const isLive = /progress|live/i.test(L.status || '');
+    const bits = [`<span class="pill ${isLive ? 'live' : ''}">${esc(L.status || 'Unknown')}</span>`];
+    if (p.session) bits.push(`Session ${esc(p.session)}`);
+    if (p.rotation) bits.push(`Rotation ${esc(p.rotation)}${p.totalRotations ? ' of ' + esc(p.totalRotations) : ''}`);
+    if (p.total && +p.total > 0) bits.push(`${esc(p.posted || 0)} of ${esc(p.total)} scores posted`);
+    bits.push(`<span class="mute">${d.scores.length} gymnasts</span>`);
+    $('#status').innerHTML = bits.join(' · ');
+  }
+
+  function drawRecent(){
+    const rec = (state.data.live.recent || []).slice().sort((a, b) => a.secondsAgo - b.secondsAgo).slice(0, 20);
+    $('#recentcard').hidden = !rec.length;
+    const evName = e => ev[+e - 1] || e;
+    $('#recent').innerHTML = rec.map(x => {
+      const ago = x.secondsAgo < 60 ? 'just now' : Math.round(x.secondsAgo / 60) + 'm ago';
+      return `<div class="tick ${isFav(x) ? 'fav' : ''}">
+        <div class="small mute">${esc(evName(x.event))} · ${ago}</div>
+        <div><b>${fmt(x.score)}</b> ${x.place ? `<span class="${placeCls(x.place)}">(${esc(x.place)})</span>` : ''}</div>
+        <div class="small">${esc(x.name)}</div><div class="small mute">${esc(x.gym)}</div></div>`;
+    }).join('');
+  }
+
+  function drawFavs(){
+    const mine = state.data.scores.filter(isFav);
+    $('#favcard').hidden = !mine.length;
+    if (mine.length) $('#favs').innerHTML = tableHtml(sortRows(mine)) +
+      `<div class="small mute" style="margin-top:6px">Places are within each gymnast's level and division.</div>`;
+  }
+
+  function drawGroups(){
+    const d = state.data; if (!d) return;
+    const all = d.scores;
+    fillSelect('#fs', [...new Set(all.map(r => r.session))].sort(natural), f.session, 'All sessions');
+    fillSelect('#fl', [...new Set(all.map(r => r.level))].sort(natural), f.level, 'All levels');
+    fillSelect('#fg', [...new Set(all.map(r => r.gym))].sort(), f.gym, 'All gyms');
+    const q = f.q.toLowerCase();
+    const rows = all.filter(r =>
+      (!f.session || r.session === f.session) && (!f.level || r.level === f.level) &&
+      (!f.gym || r.gym === f.gym) && (!f.favOnly || isFav(r)) &&
+      (!q || (r.name + ' ' + r.gym).toLowerCase().includes(q)));
+    if (!rows.length) { $('#groups').innerHTML = `<div class="empty">${all.length ? 'No gymnasts match these filters.' : 'No scores posted yet. This page checks for new ones automatically.'}</div>`; return; }
+    const groups = new Map();
+    for (const r of rows) {
+      const k = `${r.level}\u0000${r.div}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const keys = [...groups.keys()].sort((a, b) => { const [l1, d1] = a.split('\u0000'), [l2, d2] = b.split('\u0000'); return natural(l1, l2) || natural(d1, d2); });
+    $('#groups').innerHTML = keys.map(k => {
+      const [lev, div] = k.split('\u0000'), g = groups.get(k);
+      const sessions = [...new Set(g.map(r => r.session))].sort(natural).join(', ');
+      return `<div style="margin-bottom:18px"><div class="grouph"><h2>Level ${esc(lev)}${div ? ' · Division ' + esc(div) : ''}</h2>
+        <span class="small mute">Session ${esc(sessions)} · ${g.length}</span></div>${tableHtml(sortRows(g))}</div>`;
+    }).join('');
+  }
+
+  function drawAll(){ drawStatus(); drawRecent(); drawFavs(); drawGroups(); }
+
+  function notifyFavs(d){
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    for (const x of d.live.recent || []) {
+      const k = x.scoresid + ':' + x.event + ':' + x.score;
+      if (state.seenRecent.has(k)) continue;
+      state.seenRecent.add(k);
+      if (state.firstLoadDone && isFav(x)) {
+        new Notification(`${x.name}: ${fmt(x.score)} on ${ev[+x.event - 1] || x.event}`, {body: `${x.place ? 'Place ' + x.place + ' · ' : ''}${x.gym}`});
+      }
+    }
+  }
+
+  // ---------- polling ----------
+  let timer = null, alive = true;
+  async function tick(){
+    timer = null;
+    if (!alive) return;
+    if (document.hidden) { $('#pollstate').innerHTML = '<span class="dot"></span>paused (tab hidden)'; return; }
+    try {
+      const d = await api(`/api/meet/${id}/poll`);
+      if (!alive) return;
+      state.changed = new Set();
+      for (const r of d.scores) {
+        const vals = [...r.scores, r.aa];
+        const old = state.prev.get(r.scoresid);
+        if (old && state.data) vals.forEach((v, i) => { if (v !== old[i]) state.changed.add(r.scoresid + ':' + (i === r.scores.length ? 'aa' : i)); });
+        state.prev.set(r.scoresid, vals);
+      }
+      state.data = d; state.lastOk = Date.now(); state.error = null;
+      notifyFavs(d); state.firstLoadDone = true;
+      $('#errbox').innerHTML = '';
+      drawAll();
+    } catch (e) {
+      state.error = e.message;
+      $('#errbox').innerHTML = `<div class="err">Couldn't reach MeetScoresOnline: ${esc(e.message)}. Retrying.</div>`;
+    }
+    const live = state.data && /progress|live/i.test(state.data.live.status || '');
+    timer = setTimeout(tick, (live ? 20 : 60) * 1000);
+  }
+  const clock = setInterval(() => {
+    if (!state.lastOk || document.hidden) return;
+    const s = Math.round((Date.now() - state.lastOk) / 1000);
+    $('#pollstate').innerHTML = `<span class="dot on"></span>updated ${s < 5 ? 'just now' : s + 's ago'}`;
+  }, 1000);
+  const onVis = () => { if (!document.hidden && !timer && alive) tick(); };
+  document.addEventListener('visibilitychange', onVis);
+  stopPolling = () => { alive = false; clearTimeout(timer); clearInterval(clock); document.removeEventListener('visibilitychange', onVis); };
+  state.changed = new Set();
+  tick();
+}
+
+(async () => {
+  try {
+    const cfg = await api('/api/config');
+    if (cfg.meets && cfg.meets.length) {
+      window.LOCKED_MEET = cfg.meets[0];
+      $('a.home').href = '#/meet/' + cfg.meets[0];
+      if (!location.hash.startsWith('#/meet/')) { location.replace('#/meet/' + cfg.meets[0]); }
+    }
+  } catch {}
+  route();
+})();
+</script>
+</body>
+</html>

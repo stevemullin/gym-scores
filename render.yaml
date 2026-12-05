@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: gym-scores
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: "true"
+    startCommand: python3 server.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: MEETS
+        value: "37407"
