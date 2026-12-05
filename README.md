@@ -2,8 +2,9 @@
 
 A small live-score page for one MeetScoresOnline meet, made for following along on a phone at the gym.
 
-- **Live URL:** https://gym-scores-3ndk.onrender.com (Render free tier, workspace "pga app", service `gym-scores`)
+- **Live URL:** https://mlg.themullins.org (also https://gym-scores-3ndk.onrender.com) (Render free tier, workspace "pga app", service `gym-scores`)
 - **Current meet:** 2026 Liberty Cup, MSO meet 37407 (`MEETS` env var on Render)
+- **Domain:** Cloudflare CNAME `mlg` -> gym-scores-3ndk.onrender.com (DNS only, grey cloud), added as a custom domain on the Render service
 - **Repo:** github.com/stevemullin/gym-scores (private). Pushing to `main` redeploys.
 
 ## What it does
