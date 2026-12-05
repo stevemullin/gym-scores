@@ -30,6 +30,7 @@ If an MSO request fails, it isn't retried for 30 seconds, and visitors keep seei
 So the load on MSO stays the same however many people have the page open (tested: 20 phones refreshing constantly for a minute caused 8 MSO requests).
 While the server is awake, a background loop keeps the live log recording even if nobody has the page open.
 The log is also saved to a file and in each phone's browser. Render's free tier wipes the server's copy on redeploy or after it sleeps, so leave a tab open during the meet.
+When a meet is over (MSO status 3 "Meet Complete", or 36 hours after its last scheduled day), the background loop stops checking it, visitors' requests reuse a 6-hour cache, and open pages stop refreshing and show "final results".
 See FINDINGS.md for the endpoints.
 
 ## Change the meet

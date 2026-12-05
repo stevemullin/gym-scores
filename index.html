@@ -452,6 +452,10 @@ async function showMeet(id){
       state.error = e.message;
       $('#errbox').innerHTML = `<div class="err">Couldn't reach MeetScoresOnline: ${esc(e.message)}. Retrying.</div>`;
     }
+    if (state.data && state.data.done) { // meet is over: no more refreshing
+      clearInterval(clock); $('#pollstate').innerHTML = '<span class="dot"></span>final results';
+      return;
+    }
     const live = state.data && /prog|live|session/i.test(state.data.live.status || '');
     timer = setTimeout(tick, (live ? 20 : 60) * 1000);
   }
@@ -592,6 +596,7 @@ async function showLog(id){
       $('#errbox').innerHTML = `<div class="err">Couldn't get new scores: ${esc(e.message)}. Retrying.</div>`;
       if (first) draw();
     }
+    if (d && d.done) { clearInterval(clk); $('#pollstate').innerHTML = '<span class="dot"></span>final results'; return; }
     const live = d && /prog|live|session/i.test(d.status || '');
     timer = setTimeout(tick, (live ? 15 : 60) * 1000);
   }
@@ -653,7 +658,7 @@ async function showPodium(id){
   const ranked = grp.filter(r => r.aa != null).sort((a, b) => b.aa - a.aa);
   const top = ranked.slice(0, 3);
   const sessionLive = /prog|live|session/i.test(d.live.status || '') && grp.some(r => r.session === (d.live.progress || {}).session);
-  const final = grp.every(r => r.scores.every(x => x != null)) || !sessionLive;
+  const final = d.done || grp.every(r => r.scores.every(x => x != null)) || !sessionLive;
   const me = grp.find(isFav);
   const medal = p => ({1: '🥇', 2: '🥈', 3: '🥉'})[pn(p)] || '';
   document.title = `Podium · Level ${level}${div ? ' ' + div : ''}`;

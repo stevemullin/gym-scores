@@ -37,6 +37,7 @@ HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.
 MIN_UPSTREAM_GAP = 2.0     # seconds between any two requests to MSO
 LIVE_TTL = 20              # live feed cache
 SCORES_MAX_AGE = 120       # refetch full results at least this often while watched
+DONE_TTL = 6 * 3600        # once a meet is over, check MSO at most this often (only if someone visits)
 SCORES_MIN_AGE = 20        # ...and never more often than this
 HOME_TTL = 300
 INFO_TTL = 3600
@@ -174,6 +175,7 @@ def get_info(meetid):
         "sessions": [{"session": s.get("session"), "level": s.get("level"),
                       "div": s.get("div"), "total": int(s.get("total") or 0)} for s in sess],
         "msoUrl": "%s/R%d" % (MSO, meetid),
+        "endDate": meet.get("meettodate") or "",
     }
 
 
@@ -284,6 +286,21 @@ def get_athlete(gid):
             "fetchedAt": time.time()}
 
 
+def meet_done(meetid, live=None):
+    """True once MSO marks the meet complete (status 3), or 36 hours after
+    its last scheduled day, in case the scorekeeper never marks it."""
+    if live is None:
+        live = (_cache.get(("live", meetid)) or (0, {}))[1]
+    if str(live.get("statusCode") or "") == "3":
+        return True
+    info = (_cache.get(("info", meetid)) or (0, {}))[1]
+    try:
+        end = time.mktime(time.strptime(info.get("endDate", ""), "%m/%d/%Y"))
+        return time.time() > end + 86400 + 36 * 3600
+    except (ValueError, OverflowError):
+        return False
+
+
 # Per-meet state for deciding when full results need a refetch
 _watch = {}
 _poll_lock = threading.Lock()
@@ -291,7 +308,14 @@ _poll_lock = threading.Lock()
 
 def poll(meetid):
     with _poll_lock:
-        live = cached(("live", meetid), LIVE_TTL, lambda: get_live(meetid))
+        if ("info", meetid) not in _cache:  # needed for the end date
+            try:
+                cached(("info", meetid), INFO_TTL, lambda: get_info(meetid))
+            except Exception:
+                pass
+        done = meet_done(meetid)
+        live = cached(("live", meetid), DONE_TTL if done else LIVE_TTL, lambda: get_live(meetid))
+        done = meet_done(meetid, live)
         w = _watch.setdefault(meetid, {"sig": None, "at": 0, "scores": None, "failed": 0})
         sig = (live.get("modified"), live["progress"].get("posted"),
                max([x["scoresid"] for x in live["recent"]] or [0]))
@@ -299,7 +323,7 @@ def poll(meetid):
         backing_off = time.time() - w["failed"] < ERROR_BACKOFF
         if w["scores"] is None and backing_off:
             raise RuntimeError("MSO unavailable, retrying shortly")
-        if w["scores"] is None or (not backing_off and age >= SCORES_MIN_AGE and (sig != w["sig"] or age >= SCORES_MAX_AGE)):
+        if w["scores"] is None or (not backing_off and age >= SCORES_MIN_AGE and (sig != w["sig"] or age >= (DONE_TTL if done else SCORES_MAX_AGE))):
             try:
                 w["scores"] = get_scores(meetid)
                 w["at"] = time.time()
@@ -310,7 +334,7 @@ def poll(meetid):
                     raise
                 print("scores refetch failed, keeping old: %s" % e, file=sys.stderr)
         record(meetid, live, w["scores"])
-        return {"live": live, "scores": w["scores"], "scoresFetchedAt": w["at"], "serverTime": time.time()}
+        return {"live": live, "scores": w["scores"], "scoresFetchedAt": w["at"], "serverTime": time.time(), "done": done}
 
 
 # ---------- score log (every score in the order it was posted) ----------
@@ -442,7 +466,7 @@ def get_log(meetid, since):
         lg = _get_log(meetid)
         entries = [e for e in lg["entries"] if e["id"] > since]
         latest = lg["seq"]
-    return {"entries": entries, "latest": latest, "serverTime": time.time(),
+    return {"entries": entries, "latest": latest, "serverTime": time.time(), "done": meet_done(meetid),
             "status": live.get("status"), "progress": live.get("progress") or {}}
 
 
@@ -451,11 +475,13 @@ def watcher():
     (while the server is awake)."""
     while True:
         for mid in MEETS:
+            if meet_done(mid):  # meet is over: stop checking MSO in the background
+                continue
             try:
                 poll(mid)
             except Exception as e:
                 print("watcher poll failed for %s: %s" % (mid, e), file=sys.stderr)
-        live = any(re.search(r"prog|live|session", ((_cache.get(("live", m)) or (0, {}))[1].get("status") or ""), re.I)
+        live = any(not meet_done(m) and re.search(r"prog|live|session", ((_cache.get(("live", m)) or (0, {}))[1].get("status") or ""), re.I)
                    for m in MEETS)
         time.sleep(LIVE_TTL if live else 120)
 
