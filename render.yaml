@@ -14,3 +14,5 @@ services:
         value: "1041821"
       - key: DEFAULT_LEVEL
         value: "6"
+      - key: TEAM
+        value: "MLG,Main Line"

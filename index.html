@@ -9,12 +9,14 @@
   --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#667085; --line:#e4e7ec;
   --accent:#5b3fd6; --accent-soft:#efeafe; --live:#d92d20; --good:#067647; --flash:#fff3b0;
   --gold:#b88a00; --silver:#7a8594; --bronze:#a0622d;
+  --team:#0e9384; --team-soft:#e3f6f3;
 }
 @media (prefers-color-scheme: dark){
   :root{
     --bg:#0f1115; --card:#181b21; --ink:#e8eaed; --mute:#98a2b3; --line:#2a2f38;
     --accent:#a48bff; --accent-soft:#2a2347; --live:#ff6b5e; --good:#47cd89; --flash:#5a4b00;
     --gold:#f2c94c; --silver:#c0c8d2; --bronze:#d49a6a;
+    --team:#2ed3b7; --team-soft:#0f2d2a;
   }
 }
 *{box-sizing:border-box}
@@ -61,6 +63,14 @@ tr.fav td{background:var(--accent-soft)}
 .grouph{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px}
 .err{background:#fee4e2;color:#912018;border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--mute)}
+/* Highlighted gym (TEAM): teal box. Starred keeps its purple fill inside the box. */
+tr.team td{background:var(--team-soft);border-top:2px solid var(--team);border-bottom:2px solid var(--team)}
+tr.team td:first-child{border-left:2px solid var(--team)} tr.team td:last-child{border-right:2px solid var(--team)}
+tr.team.fav td{background:var(--accent-soft)}
+.tick.team{border:2px solid var(--team)}
+.log li.team{box-shadow:inset 0 0 0 2px var(--team);border-radius:8px;background:var(--team-soft)}
+.log li.team.fav{background:var(--accent-soft)}
+.teamkey{display:inline-block;width:12px;height:12px;border:2px solid var(--team);background:var(--team-soft);border-radius:3px;vertical-align:-1px;margin-right:4px}
 .btn{display:inline-block;text-decoration:none;font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;background:var(--accent);color:#fff}
 .btn.ghost{background:var(--accent-soft);color:var(--accent)}
 .log{list-style:none;margin:0;padding:0}
@@ -95,6 +105,7 @@ tr.fav td{background:var(--accent-soft)}
   table{font-size:13px} th,td{padding:5px 2px} .hide-sm{display:none}
   td.name{min-width:0;max-width:108px;font-size:13px} td.name .g{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .star{font-size:15px;padding:0 2px} td .pl{font-size:10px}
+  tr.team td:nth-child(2){border-left:2px solid var(--team)}
 }
 </style>
 </head>
@@ -130,6 +141,8 @@ function seedFavs(rows){
 function defaultFilter(saved){ return saved ? {} : (CFG.defaultLevel ? {level: CFG.defaultLevel} : {}); }
 const fkey = r => (r.name + '|' + r.gym).toLowerCase();
 const isFav = r => !!favs[fkey(r)];
+const isTeam = r => { const g = (r.gym || '').toLowerCase(); return (CFG.team || []).some(t => g.startsWith(t.toLowerCase())); };
+const teamNote = () => (CFG.team || []).length ? `<span class="small mute"><span class="teamkey"></span>${esc(CFG.team[0])} gymnasts</span>` : '';
 function toggleFav(r){ const k = fkey(r); if (favs[k]) delete favs[k]; else favs[k] = {name:r.name, gym:r.gym}; saveFavs(favs); }
 
 async function api(path){
@@ -238,6 +251,7 @@ async function showMeet(id){
         <select id="fg"><option value="">All gyms</option></select>
         <label class="small"><input type="checkbox" id="ff"> Starred only</label>
         <button id="notif" class="small" hidden>🔔 Alert me</button>
+        ${teamNote()}
       </div>
       <div id="groups"><div class="empty">Loading scores…</div></div>
     </div>`;
@@ -282,7 +296,7 @@ async function showMeet(id){
   }
 
   function rowHtml(r, rank){
-    return `<tr class="${isFav(r) ? 'fav' : ''}">
+    return `<tr class="${isFav(r) ? 'fav' : ''} ${isTeam(r) ? 'team' : ''}">
       <td class="l mute hide-sm">${rank ?? ''}</td>
       <td class="l"><button class="star ${isFav(r) ? 'on' : ''}" data-id="${r.scoresid}" title="Star">★</button></td>
       <td class="l name">${esc(r.name)}<span class="g">${esc(r.gym)}</span></td>
@@ -328,7 +342,7 @@ async function showMeet(id){
     const evName = e => ev[+e - 1] || e;
     $('#recent').innerHTML = rec.map(x => {
       const ago = x.secondsAgo < 60 ? 'just now' : Math.round(x.secondsAgo / 60) + 'm ago';
-      return `<div class="tick ${isFav(x) ? 'fav' : ''}">
+      return `<div class="tick ${isFav(x) ? 'fav' : ''} ${isTeam(x) ? 'team' : ''}">
         <div class="small mute">${esc(evName(x.event))} · ${ago}</div>
         <div><b>${fmt(x.score)}</b> ${x.place ? `<span class="${placeCls(x.place)}">(${esc(x.place)})</span>` : ''}</div>
         <div class="small">${esc(x.name)}</div><div class="small mute">${esc(x.gym)}</div></div>`;
@@ -453,6 +467,7 @@ async function showLog(id){
         <input id="fq" placeholder="Search gymnast or gym" style="flex:1;min-width:160px">
         <select id="fs"></select><select id="fl"></select><select id="fg"></select>
         <label class="small"><input type="checkbox" id="ff"> Starred only</label>
+        ${teamNote()}
       </div>
       <div id="loglist"><div class="empty">Loading…</div></div>
     </div>`;
@@ -495,8 +510,8 @@ async function showLog(id){
     for (const e of rows) {
       const d = day(e.t);
       if (d !== lastDay) { html += `<li class="daysep">${esc(d)}</li>`; lastDay = d; }
-      const meta = [e.level && 'L' + e.level, e.session && 'S' + e.session].filter(Boolean).join(' · ');
-      html += `<li class="${isFav(e) ? 'fav' : ''} ${st.fresh.has(e.id) ? 'new' : ''}">
+      const meta = [e.level && 'L' + e.level, e.session && (/^\d/.test(e.session) ? 'S' + e.session : e.session)].filter(Boolean).join(' · ');
+      html += `<li class="${isFav(e) ? 'fav' : ''} ${isTeam(e) ? 'team' : ''} ${st.fresh.has(e.id) ? 'new' : ''}">
         <span class="t">${e.approx ? '~' : ''}${esc(clock(e.t))}</span>
         <span class="who"><span class="evp">${esc(e.event)}</span>${esc(e.name)}
           <span class="g">${esc(e.gym)}${meta ? ' · ' + esc(meta) : ''}${e.corrected ? ' · corrected' : ''}</span></span>

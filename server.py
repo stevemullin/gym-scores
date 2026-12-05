@@ -29,6 +29,8 @@ MEETS = [int(x) for x in os.environ.get("MEETS", "").replace(" ", "").split(",")
 ATHLETES = [int(x) for x in os.environ.get("ATHLETES", "").replace(" ", "").split(",") if x]
 # Level the standings and live log show by default (a visitor can change it).
 DEFAULT_LEVEL = os.environ.get("DEFAULT_LEVEL", "").strip()
+# Gyms to highlight (case-insensitive prefix match), e.g. "MLG,Main Line".
+TEAM = [x.strip() for x in os.environ.get("TEAM", "").split(",") if x.strip()]
 HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
 
 # Politeness knobs
@@ -489,7 +491,7 @@ class H(BaseHTTPRequestHandler):
                     except Exception:
                         pass
                 return self.send(200, json.dumps({"meets": MEETS, "athletes": ATHLETES,
-                                                  "defaultLevel": DEFAULT_LEVEL, "star": star}))
+                                                  "defaultLevel": DEFAULT_LEVEL, "star": star, "team": TEAM}))
             m = re.fullmatch(r"/api/athlete/(\d+)", path)
             if m:
                 gid = int(m.group(1))

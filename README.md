@@ -18,7 +18,7 @@ A small live-score page for one MeetScoresOnline meet, made for following along 
 
 - **Athlete page** (`#/athlete/<id>`, linked by first name in the top bar): personal bests per event, all-around wins and podiums, a chart of all-around score by meet with level bands, season averages, and every meet with event scores and places. It reads the athlete's MSO "My Scores" page, cached for an hour. Only IDs listed in the `ATHLETES` env var work (Audrey is 1041821).
 
-- **Defaults for family:** the standings and live log open on `DEFAULT_LEVEL` (6), athletes in `ATHLETES` are starred on a phone's first visit, and groups with a starred gymnast are listed first. Anyone can change filters or stars, and their choice sticks.
+- **Defaults for family:** the standings and live log open on `DEFAULT_LEVEL` (6), athletes in `ATHLETES` are starred on a phone's first visit, and groups with a starred gymnast are listed first. Anyone can change filters or stars, and their choice sticks. Gymnasts from gyms in `TEAM` ("MLG,Main Line", prefix match) get a teal box in the standings, Just posted and live log.
 
 ## How it gets data
 `server.py` (plain Python, no dependencies) calls MSO's own JSON endpoints and caches the results.
