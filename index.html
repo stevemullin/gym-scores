@@ -769,7 +769,7 @@ async function showAthlete(gid){
       ${seasons.map(s => `<h2 style="margin-top:14px">${esc(s)}</h2>` + meets.filter(m => m.season === s).map(m => `
         <div class="meetc"><div class="top">
           <div><div class="n"><a href="${esc(m.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(m.name)}</a></div>
-            <div class="small mute">Level ${esc(m.level)}${m.div ? ' · ' + esc(m.div) : ''} · ${esc(m.gym)}</div></div>
+            <div class="small mute">Level ${esc(m.level)}${m.div ? ' · ' + esc(m.div) : ''} · ${esc(m.gym)}${m.source ? ' · scores from ' + esc(m.source) : ''}</div></div>
           <div style="text-align:right">${m.aa != null ? `<div class="aa">${f3(m.aa)}</div>${m.aaPlace ? `<div class="small ${placeCls(m.aaPlace)}">place ${esc(m.aaPlace)}</div>` : ''}` : '<div class="small mute">No scores yet</div>'}</div>
         </div>
         ${m.events.some(e => e.score != null) ? `<div class="evs">${EV.map(e => { const x = m.events.find(y => y.event === e) || {};

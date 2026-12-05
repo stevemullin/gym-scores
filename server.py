@@ -282,6 +282,22 @@ def get_athlete(gid):
         for e in m["events"]:
             if not e["score"]:
                 e["score"] = None
+    # Meets MSO doesn't have scores for (e.g. scored on ScoreCat), entered by
+    # hand in extra_results.json: {"<gymnastid>": [{meet fields...}]}. An entry
+    # replaces an MSO meet with the same meetid or name, otherwise it's added.
+    try:
+        with open(os.path.join(HERE, "extra_results.json")) as f:
+            extra = json.load(f).get(str(gid), [])
+    except (OSError, ValueError):
+        extra = []
+    for x in extra:
+        x = dict(x, manual=True)
+        same = [i for i, m in enumerate(meets)
+                if (x.get("meetid") and m["meetid"] == x.get("meetid")) or m["name"].lower() == x.get("name", "").lower()]
+        if same:
+            meets[same[0]] = dict(meets[same[0]], **x)
+        else:
+            meets.append(x)
     return {"id": gid, "name": name, "meets": meets, "msoUrl": "%s/Athlete.MyScores/%d" % (MSO, gid),
             "fetchedAt": time.time()}
 
